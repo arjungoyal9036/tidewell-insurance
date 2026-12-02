@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "roles": ["client", "agent", "admin"],
+  "accountStatuses": ["active", "suspended", "deactivated"],
+  "productStatuses": ["draft", "active", "retired"],
+  "quoteStatuses": ["open", "converted", "expired"],
+  "policyStatuses": ["draft", "under_review", "approved", "rejected", "active", "cancelled", "expired"],
+  "policyTransitions": {
+    "draft": ["under_review", "cancelled"],
+    "under_review": ["approved", "rejected", "cancelled"],
+    "approved": ["active", "cancelled"],
+    "active": ["expired", "cancelled"],
+    "rejected": [],
+    "cancelled": [],
+    "expired": []
+  },
+  "claimStatuses": ["submitted", "under_review", "approved", "rejected", "paid"],
+  "claimTransitions": {
+    "submitted": ["under_review"],
+    "under_review": ["approved", "rejected"],
+    "approved": ["paid"],
+    "rejected": [],
+    "paid": []
+  },
+  "invoiceStatuses": ["open", "paid", "void", "refunded"],
+  "paymentStatuses": ["pending", "succeeded", "failed", "partially_refunded", "refunded"],
+  "notificationChannels": ["email", "in_app"],
+  "notificationCategories": ["account", "quote", "policy", "claim", "payment"],
+  "documentKinds": ["policy_document", "claim_evidence"],
+  "currency": ["INR"]
+}

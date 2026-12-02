@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.insurance.local/events/v1/ClaimStatusChanged.schema.json",
+  "title": "ClaimStatusChanged payload",
+  "x-producer": "claims",
+  "x-aggregate-type": "Claim",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "claimId",
+    "claimNumber",
+    "policyId",
+    "clientId",
+    "from",
+    "to",
+    "reason",
+    "approvedAmount"
+  ],
+  "properties": {
+    "claimId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "claimNumber": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "policyId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "clientId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "from": {
+      "enum": [
+        "submitted",
+        "under_review",
+        "approved",
+        "rejected",
+        "paid"
+      ]
+    },
+    "to": {
+      "enum": [
+        "submitted",
+        "under_review",
+        "approved",
+        "rejected",
+        "paid"
+      ]
+    },
+    "reason": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 1000
+    },
+    "approvedAmount": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    }
+  }
+}

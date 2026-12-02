@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.base.json",
+  "include": [
+    "libs/*/src/**/*.ts",
+    "libs/*/test/**/*.ts",
+    "services/*/src/**/*.ts",
+    "services/*/test/**/*.ts",
+    "gateway/src/**/*.ts",
+    "gateway/test/**/*.ts",
+    "tests/e2e/**/*.ts",
+    "scripts/**/*.ts"
+  ]
+}

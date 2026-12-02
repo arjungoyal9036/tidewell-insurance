@@ -1,0 +1,17 @@
+{
+  "name": "@insurance/identity-access",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Identity and Access Service: OIDC provider, users, roles, account status, agent assignments.",
+  "scripts": {
+    "start": "node src/server.ts",
+    "dev": "node --watch src/server.ts"
+  },
+  "dependencies": {
+    "@fastify/formbody": "^9.0.2",
+    "@insurance/platform": "1.0.0",
+    "fastify": "^5.12.8",
+    "jose": "^6.2.19"
+  }
+}

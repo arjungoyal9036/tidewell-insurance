@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.insurance.local/events/v1/PolicyActivated.schema.json",
+  "title": "PolicyActivated payload",
+  "x-producer": "quote-policy",
+  "x-aggregate-type": "Policy",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "policyId",
+    "policyNumber",
+    "clientId",
+    "productId",
+    "productName",
+    "sumInsured",
+    "premium",
+    "currency",
+    "coverages",
+    "startDate",
+    "endDate"
+  ],
+  "properties": {
+    "policyId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "policyNumber": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "clientId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "sumInsured": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "premium": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "currency": {
+      "const": "INR"
+    },
+    "coverages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "name"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        }
+      }
+    },
+    "startDate": {
+      "type": "string",
+      "format": "date"
+    },
+    "endDate": {
+      "type": "string",
+      "format": "date"
+    }
+  }
+}

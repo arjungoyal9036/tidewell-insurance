@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.insurance.local/events/v1/PolicySubmitted.schema.json",
+  "title": "PolicySubmitted payload",
+  "x-producer": "quote-policy",
+  "x-aggregate-type": "Policy",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "policyId",
+    "policyNumber",
+    "clientId",
+    "productId",
+    "underwriting"
+  ],
+  "properties": {
+    "policyId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "policyNumber": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "clientId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "underwriting": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "recommendation",
+        "reasons"
+      ],
+      "properties": {
+        "recommendation": {
+          "enum": [
+            "auto_approve",
+            "refer"
+          ]
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        }
+      }
+    }
+  }
+}

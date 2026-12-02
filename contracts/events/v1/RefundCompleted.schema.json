@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.insurance.local/events/v1/RefundCompleted.schema.json",
+  "title": "RefundCompleted payload",
+  "x-producer": "payments-billing",
+  "x-aggregate-type": "Refund",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "refundId",
+    "paymentId",
+    "invoiceId",
+    "policyId",
+    "clientId",
+    "amount",
+    "currency",
+    "reason"
+  ],
+  "properties": {
+    "refundId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "paymentId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "invoiceId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "policyId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "clientId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "amount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "currency": {
+      "const": "INR"
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    }
+  }
+}

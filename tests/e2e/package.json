@@ -1,0 +1,10 @@
+{
+  "name": "@insurance/e2e",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "In-process full-system harness (six services + gateway) used by e2e tests and `npm run dev`.",
+  "dependencies": {
+    "@insurance/platform": "1.0.0"
+  }
+}

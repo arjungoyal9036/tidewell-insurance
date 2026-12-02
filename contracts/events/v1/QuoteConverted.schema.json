@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.insurance.local/events/v1/QuoteConverted.schema.json",
+  "title": "QuoteConverted payload",
+  "x-producer": "quote-policy",
+  "x-aggregate-type": "Quote",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "quoteId",
+    "policyId",
+    "clientId"
+  ],
+  "properties": {
+    "quoteId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "policyId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "clientId": {
+      "type": "string",
+      "format": "uuid"
+    }
+  }
+}

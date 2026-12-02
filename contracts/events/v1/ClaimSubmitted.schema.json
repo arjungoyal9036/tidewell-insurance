@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.insurance.local/events/v1/ClaimSubmitted.schema.json",
+  "title": "ClaimSubmitted payload",
+  "x-producer": "claims",
+  "x-aggregate-type": "Claim",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "claimId",
+    "claimNumber",
+    "policyId",
+    "clientId",
+    "amountClaimed",
+    "currency",
+    "type"
+  ],
+  "properties": {
+    "claimId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "claimNumber": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "policyId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "clientId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "amountClaimed": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "currency": {
+      "const": "INR"
+    },
+    "type": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    }
+  }
+}

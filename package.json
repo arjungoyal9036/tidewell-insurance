@@ -1,0 +1,37 @@
+{
+  "name": "insurance-app",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Insurance platform: six independently deployable microservices, a BFF gateway and a React frontend.",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "workspaces": [
+    "libs/*",
+    "services/*",
+    "gateway",
+    "frontend",
+    "tests/e2e"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.ts",
+    "up": "docker compose up --build -d",
+    "down": "docker compose down -v",
+    "test": "vitest run",
+    "test:e2e": "vitest run --project e2e",
+    "typecheck": "tsc -p tsconfig.json && npm run typecheck -w frontend",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "verify": "npm run typecheck && npm run lint && npm test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.10.1",
+    "eslint": "^10.16.0",
+    "prettier": "^3.10.1",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}

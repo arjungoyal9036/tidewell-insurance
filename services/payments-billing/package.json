@@ -1,0 +1,15 @@
+{
+  "name": "@insurance/payments-billing",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Payments and Billing Service: invoices, idempotent payments, refunds, payment history.",
+  "scripts": {
+    "start": "node src/server.ts",
+    "dev": "node --watch src/server.ts"
+  },
+  "dependencies": {
+    "@insurance/platform": "1.0.0",
+    "fastify": "^5.12.8"
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.insurance.local/events/v1/PolicyApproved.schema.json",
+  "title": "PolicyApproved payload",
+  "x-producer": "quote-policy",
+  "x-aggregate-type": "Policy",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "policyId",
+    "policyNumber",
+    "clientId",
+    "premium",
+    "currency",
+    "termMonths",
+    "sumInsured"
+  ],
+  "properties": {
+    "policyId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "policyNumber": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "clientId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "premium": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "currency": {
+      "const": "INR"
+    },
+    "termMonths": {
+      "type": "integer"
+    },
+    "sumInsured": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

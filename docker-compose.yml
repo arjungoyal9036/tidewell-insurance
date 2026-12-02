@@ -1,0 +1,151 @@
+# Full stack: frontend (nginx) → gateway → six services, one Postgres database per service, RabbitMQ.
+#   cp .env.example .env   (fill in secrets)
+#   docker compose up --build        → http://localhost:8080
+#   docker compose down -v           → stop and delete data
+x-service: &service
+  restart: unless-stopped
+  depends_on:
+    postgres: { condition: service_healthy }
+    rabbitmq: { condition: service_healthy }
+  environment: &service-env
+    NODE_ENV: production
+    AMQP_URL: amqp://insurance:${RABBITMQ_PASSWORD}@rabbitmq:5672
+    JWT_ISSUER: http://identity-access:3001
+    JWKS_URL: http://identity-access:3001/.well-known/jwks.json
+    LOG_LEVEL: info
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD}
+      CUSTOMER_DB_PASSWORD: ${CUSTOMER_DB_PASSWORD}
+      POLICY_DB_PASSWORD: ${POLICY_DB_PASSWORD}
+      CLAIMS_DB_PASSWORD: ${CLAIMS_DB_PASSWORD}
+      PAYMENTS_DB_PASSWORD: ${PAYMENTS_DB_PASSWORD}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infrastructure/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 20
+
+  # Local Azure Blob Storage emulator for document bytes. The account key comes from .env (AZURITE_ACCOUNT_KEY).
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:3.34.0
+    command: azurite-blob --blobHost 0.0.0.0 --blobPort 10000 --location /data --skipApiVersionCheck
+    environment:
+      AZURITE_ACCOUNTS: insurance:${AZURITE_ACCOUNT_KEY}
+    volumes:
+      - blobdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 10000"]
+      interval: 5s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: insurance
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    ports: ["127.0.0.1:15672:15672"] # management UI (queues, dead letters)
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      retries: 20
+
+  identity-access:
+    <<: *service
+    build: { context: ., dockerfile: services/identity-access/Dockerfile }
+    environment:
+      <<: *service-env
+      DATABASE_URL: postgres://identity_svc:${IDENTITY_DB_PASSWORD}@postgres:5432/identity
+      KEY_ENCRYPTION_KEY: ${KEY_ENCRYPTION_KEY}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
+      OIDC_REDIRECT_URIS: http://localhost:8080/auth/callback
+      COOKIE_SECURE: "false" # local HTTP only; TLS terminates at the ingress in production
+      SEED_ON_START: "true"
+      SEED_PASSWORD: ${SEED_PASSWORD}
+
+  customer-product:
+    <<: *service
+    build: { context: ., dockerfile: services/customer-product/Dockerfile }
+    environment:
+      <<: *service-env
+      DATABASE_URL: postgres://customer_svc:${CUSTOMER_DB_PASSWORD}@postgres:5432/customer
+      SEED_ON_START: "true"
+
+  quote-policy:
+    <<: *service
+    build: { context: ., dockerfile: services/quote-policy/Dockerfile }
+    environment:
+      <<: *service-env
+      DATABASE_URL: postgres://policy_svc:${POLICY_DB_PASSWORD}@postgres:5432/policy
+
+  claims:
+    <<: *service
+    build: { context: ., dockerfile: services/claims/Dockerfile }
+    environment:
+      <<: *service-env
+      DATABASE_URL: postgres://claims_svc:${CLAIMS_DB_PASSWORD}@postgres:5432/claims
+      # AI claims agent: Claude or Azure OpenAI (e.g. gpt-oss-20b) when configured, otherwise the offline rule engine
+      CLAIMS_AI_MODE: ${CLAIMS_AI_MODE:-auto}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AZURE_OPENAI_ENDPOINT: ${AZURE_OPENAI_ENDPOINT:-}
+      AZURE_OPENAI_API_KEY: ${AZURE_OPENAI_API_KEY:-}
+      AZURE_OPENAI_DEPLOYMENT: ${AZURE_OPENAI_DEPLOYMENT:-gpt-oss-20b}
+      AZURE_OPENAI_API_VERSION: ${AZURE_OPENAI_API_VERSION:-}
+
+  payments-billing:
+    <<: *service
+    build: { context: ., dockerfile: services/payments-billing/Dockerfile }
+    environment:
+      <<: *service-env
+      DATABASE_URL: postgres://payments_svc:${PAYMENTS_DB_PASSWORD}@postgres:5432/payments
+      PAYMENT_PROVIDER: mock
+
+  notification-document:
+    <<: *service
+    build: { context: ., dockerfile: services/notification-document/Dockerfile }
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      azurite: { condition: service_healthy }
+    environment:
+      <<: *service-env
+      DATABASE_URL: postgres://notification_svc:${NOTIFICATION_DB_PASSWORD}@postgres:5432/notification
+      EMAIL_PROVIDER: mock
+      # Document bytes go to Azure Blob Storage: Azurite by default, or a real account when
+      # AZURE_STORAGE_CONNECTION_STRING (or AZURE_STORAGE_ACCOUNT_URL + managed identity) is set in .env.
+      DOCUMENT_STORE: ${DOCUMENT_STORE:-azure-blob}
+      DOCUMENT_STORE_MIGRATE: ${DOCUMENT_STORE_MIGRATE:-true}
+      AZURE_STORAGE_CONTAINER: ${AZURE_STORAGE_CONTAINER:-documents}
+      AZURE_STORAGE_CONNECTION_STRING: ${AZURE_STORAGE_CONNECTION_STRING:-DefaultEndpointsProtocol=http;AccountName=insurance;AccountKey=${AZURITE_ACCOUNT_KEY};BlobEndpoint=http://azurite:10000/insurance;}
+      AZURE_STORAGE_ACCOUNT_URL: ${AZURE_STORAGE_ACCOUNT_URL:-}
+
+  gateway:
+    build: { context: ., dockerfile: gateway/Dockerfile }
+    restart: unless-stopped
+    depends_on: [identity-access, customer-product, quote-policy, claims, payments-billing, notification-document]
+    environment:
+      NODE_ENV: production
+      PUBLIC_URL: http://localhost:8080
+      SESSION_KEY: ${SESSION_KEY}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
+      COOKIE_SECURE: "false"
+      JWT_ISSUER: http://identity-access:3001
+      JWKS_URL: http://identity-access:3001/.well-known/jwks.json
+
+  frontend:
+    build: { context: ., dockerfile: frontend/Dockerfile }
+    restart: unless-stopped
+    depends_on: [gateway]
+    ports: ["8080:8080"]
+
+volumes:
+  pgdata:
+  blobdata:

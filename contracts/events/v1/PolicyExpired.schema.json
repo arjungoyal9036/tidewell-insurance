@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.insurance.local/events/v1/PolicyExpired.schema.json",
+  "title": "PolicyExpired payload",
+  "x-producer": "quote-policy",
+  "x-aggregate-type": "Policy",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "policyId",
+    "policyNumber",
+    "clientId"
+  ],
+  "properties": {
+    "policyId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "policyNumber": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "clientId": {
+      "type": "string",
+      "format": "uuid"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "@insurance/claims",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Claims Service: claim intake, evidence references, assessor assignment, decisions and lifecycle.",
+  "scripts": {
+    "start": "node src/server.ts",
+    "dev": "node --watch src/server.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.15.0",
+    "@insurance/platform": "1.0.0",
+    "fastify": "^5.12.8"
+  }
+}

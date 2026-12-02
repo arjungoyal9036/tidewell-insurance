@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.insurance.local/events/v1/NotificationFailed.schema.json",
+  "title": "NotificationFailed payload",
+  "x-producer": "notification-document",
+  "x-aggregate-type": "Notification",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "notificationId",
+    "userId",
+    "channel",
+    "templateKey",
+    "sourceEventId",
+    "error"
+  ],
+  "properties": {
+    "notificationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "userId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "channel": {
+      "enum": [
+        "email",
+        "in_app"
+      ]
+    },
+    "templateKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "sourceEventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "error": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    }
+  }
+}

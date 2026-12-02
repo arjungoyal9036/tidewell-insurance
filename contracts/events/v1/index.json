@@ -1,0 +1,173 @@
+{
+  "version": 1,
+  "events": {
+    "IdentityChanged": {
+      "producer": "identity-access",
+      "aggregateType": "User",
+      "schema": "IdentityChanged.schema.json",
+      "consumers": [
+        "customer-product",
+        "quote-policy",
+        "claims",
+        "payments-billing",
+        "notification-document"
+      ]
+    },
+    "CustomerUpdated": {
+      "producer": "customer-product",
+      "aggregateType": "Customer",
+      "schema": "CustomerUpdated.schema.json",
+      "consumers": [
+        "notification-document"
+      ]
+    },
+    "ProductUpdated": {
+      "producer": "customer-product",
+      "aggregateType": "Product",
+      "schema": "ProductUpdated.schema.json",
+      "consumers": [
+        "quote-policy",
+        "claims"
+      ]
+    },
+    "QuoteCreated": {
+      "producer": "quote-policy",
+      "aggregateType": "Quote",
+      "schema": "QuoteCreated.schema.json",
+      "consumers": [
+        "notification-document"
+      ]
+    },
+    "QuoteConverted": {
+      "producer": "quote-policy",
+      "aggregateType": "Quote",
+      "schema": "QuoteConverted.schema.json",
+      "consumers": [
+        "notification-document"
+      ]
+    },
+    "PolicySubmitted": {
+      "producer": "quote-policy",
+      "aggregateType": "Policy",
+      "schema": "PolicySubmitted.schema.json",
+      "consumers": [
+        "notification-document"
+      ]
+    },
+    "PolicyApproved": {
+      "producer": "quote-policy",
+      "aggregateType": "Policy",
+      "schema": "PolicyApproved.schema.json",
+      "consumers": [
+        "payments-billing",
+        "notification-document"
+      ]
+    },
+    "PolicyRejected": {
+      "producer": "quote-policy",
+      "aggregateType": "Policy",
+      "schema": "PolicyRejected.schema.json",
+      "consumers": [
+        "notification-document"
+      ]
+    },
+    "PolicyActivated": {
+      "producer": "quote-policy",
+      "aggregateType": "Policy",
+      "schema": "PolicyActivated.schema.json",
+      "consumers": [
+        "claims",
+        "notification-document"
+      ]
+    },
+    "PolicyCancelled": {
+      "producer": "quote-policy",
+      "aggregateType": "Policy",
+      "schema": "PolicyCancelled.schema.json",
+      "consumers": [
+        "claims",
+        "payments-billing",
+        "notification-document"
+      ]
+    },
+    "PolicyExpired": {
+      "producer": "quote-policy",
+      "aggregateType": "Policy",
+      "schema": "PolicyExpired.schema.json",
+      "consumers": [
+        "claims",
+        "notification-document"
+      ]
+    },
+    "PolicyActivationFailed": {
+      "producer": "quote-policy",
+      "aggregateType": "Policy",
+      "schema": "PolicyActivationFailed.schema.json",
+      "consumers": [
+        "payments-billing",
+        "notification-document"
+      ]
+    },
+    "ClaimSubmitted": {
+      "producer": "claims",
+      "aggregateType": "Claim",
+      "schema": "ClaimSubmitted.schema.json",
+      "consumers": [
+        "notification-document"
+      ]
+    },
+    "ClaimStatusChanged": {
+      "producer": "claims",
+      "aggregateType": "Claim",
+      "schema": "ClaimStatusChanged.schema.json",
+      "consumers": [
+        "notification-document"
+      ]
+    },
+    "ClaimPaid": {
+      "producer": "claims",
+      "aggregateType": "Claim",
+      "schema": "ClaimPaid.schema.json",
+      "consumers": [
+        "notification-document"
+      ]
+    },
+    "PaymentSucceeded": {
+      "producer": "payments-billing",
+      "aggregateType": "Payment",
+      "schema": "PaymentSucceeded.schema.json",
+      "consumers": [
+        "quote-policy",
+        "notification-document"
+      ]
+    },
+    "PaymentFailed": {
+      "producer": "payments-billing",
+      "aggregateType": "Payment",
+      "schema": "PaymentFailed.schema.json",
+      "consumers": [
+        "notification-document"
+      ]
+    },
+    "RefundCompleted": {
+      "producer": "payments-billing",
+      "aggregateType": "Refund",
+      "schema": "RefundCompleted.schema.json",
+      "consumers": [
+        "notification-document"
+      ]
+    },
+    "NotificationSent": {
+      "producer": "notification-document",
+      "aggregateType": "Notification",
+      "schema": "NotificationSent.schema.json",
+      "consumers": []
+    },
+    "NotificationFailed": {
+      "producer": "notification-document",
+      "aggregateType": "Notification",
+      "schema": "NotificationFailed.schema.json",
+      "consumers": []
+    }
+  }
+}

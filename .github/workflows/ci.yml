@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read # least privilege
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci # fails if package-lock.json is out of sync
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npx vitest run --project unit --project integration
+      - run: npx vitest run --project e2e
+      - run: npx vitest run --project frontend
+      - run: npm run build -w frontend
+      - name: Dependency audit (high/critical gate)
+        run: npm audit --omit=dev --audit-level=high
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: gitleaks/gitleaks-action@v2
+        env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+
+  sast:
+    runs-on: ubuntu-latest
+    permissions: { contents: read, security-events: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v3
+        with: { languages: javascript-typescript }
+      - uses: github/codeql-action/analyze@v3
+
+  images:
+    needs: verify
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        name: [identity-access, customer-product, quote-policy, claims, payments-billing, notification-document, gateway, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: |
+          dir=services/${{ matrix.name }}; [ -d "$dir" ] || dir=${{ matrix.name }}
+          docker build -f $dir/Dockerfile -t insurance/${{ matrix.name }}:${{ github.sha }} .
+      - name: Container vulnerability scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: insurance/${{ matrix.name }}:${{ github.sha }}
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          ignore-unfixed: true

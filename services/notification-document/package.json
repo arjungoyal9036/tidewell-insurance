@@ -1,0 +1,18 @@
+{
+  "name": "@insurance/notification-document",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Notification and Document Service: notifications, preferences, templates, policy and claim documents.",
+  "scripts": {
+    "start": "node src/server.ts",
+    "dev": "node --watch src/server.ts"
+  },
+  "dependencies": {
+    "@azure/identity": "^4.14.1",
+    "@azure/storage-blob": "^12.34.0",
+    "@fastify/multipart": "^10.1.9",
+    "@insurance/platform": "1.0.0",
+    "fastify": "^5.12.8"
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.insurance.local/events/v1/IdentityChanged.schema.json",
+  "title": "IdentityChanged payload",
+  "x-producer": "identity-access",
+  "x-aggregate-type": "User",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "userId",
+    "email",
+    "displayName",
+    "role",
+    "status",
+    "assignedAgentId",
+    "change"
+  ],
+  "properties": {
+    "userId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "email": {
+      "type": "string",
+      "format": "email",
+      "maxLength": 254
+    },
+    "displayName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "role": {
+      "enum": [
+        "client",
+        "agent",
+        "admin"
+      ]
+    },
+    "status": {
+      "enum": [
+        "active",
+        "suspended",
+        "deactivated"
+      ]
+    },
+    "assignedAgentId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "change": {
+      "enum": [
+        "created",
+        "updated",
+        "status_changed",
+        "role_changed",
+        "assignment_changed"
+      ]
+    }
+  }
+}

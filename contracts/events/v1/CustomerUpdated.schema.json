@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.insurance.local/events/v1/CustomerUpdated.schema.json",
+  "title": "CustomerUpdated payload",
+  "x-producer": "customer-product",
+  "x-aggregate-type": "Customer",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "customerId",
+    "fullName",
+    "email",
+    "phone",
+    "profileComplete"
+  ],
+  "properties": {
+    "customerId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "fullName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240
+    },
+    "email": {
+      "type": "string",
+      "format": "email"
+    },
+    "phone": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 40
+    },
+    "profileComplete": {
+      "type": "boolean"
+    }
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.insurance.local/events/v1/QuoteCreated.schema.json",
+  "title": "QuoteCreated payload",
+  "x-producer": "quote-policy",
+  "x-aggregate-type": "Quote",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "quoteId",
+    "clientId",
+    "productId",
+    "pricingVersion",
+    "totalPremium",
+    "currency",
+    "expiresAt",
+    "calculationHash"
+  ],
+  "properties": {
+    "quoteId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "clientId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "pricingVersion": {
+      "type": "integer"
+    },
+    "totalPremium": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "currency": {
+      "const": "INR"
+    },
+    "expiresAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "calculationHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  }
+}

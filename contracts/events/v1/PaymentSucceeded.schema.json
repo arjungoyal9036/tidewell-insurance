@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.insurance.local/events/v1/PaymentSucceeded.schema.json",
+  "title": "PaymentSucceeded payload",
+  "x-producer": "payments-billing",
+  "x-aggregate-type": "Payment",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "paymentId",
+    "invoiceId",
+    "policyId",
+    "clientId",
+    "amount",
+    "currency",
+    "providerReference"
+  ],
+  "properties": {
+    "paymentId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "invoiceId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "policyId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "clientId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "amount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "currency": {
+      "const": "INR"
+    },
+    "providerReference": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    }
+  }
+}
