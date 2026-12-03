@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, money, type User } from "../api.ts";
+import { api, dateTime, label, money, type User } from "../api.ts";
 import { Card, FormError, Status, useData, useSubmit } from "../ui.tsx";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -58,6 +58,8 @@ const SourceBadge = ({ source, model }: { source: string; model?: string | null 
   );
 };
 
+const SUGGESTIONS = ["Is a burst pipe covered?", "Is flood damage covered?", "Where is my latest claim?"];
+
 /** Chat helper for clients (and agents on behalf of a client): prepares a claim draft and explains claim status. */
 export function ClaimsAssistant({ user, onDraft }: { user: User; onDraft: (d: ClaimDraft) => void }) {
   const clients = useData(() => (user.role === "agent" ? api<{ items: Any[] }>("/customers/v1/customers?limit=100") : Promise.resolve({ items: [] })), [user.role]);
@@ -94,7 +96,14 @@ export function ClaimsAssistant({ user, onDraft }: { user: User; onDraft: (d: Cl
       )}
       <div className="chat" aria-live="polite">
         {messages.length === 0 && (
-          <p className="muted">Describe what happened, for example: "A pipe burst and flooded my kitchen on 2026-11-20, repairs cost ₹45,000." You can also ask whether something is covered ("Is flood damage covered?") or about the status of a claim.</p>
+          <div className="chat-empty">
+            <p className="muted">Describe what happened and I'll draft the claim for you, or ask whether something is covered.</p>
+            <div className="chips">
+              {SUGGESTIONS.map((q) => (
+                <button key={q} type="button" className="chip" disabled={send.busy || (user.role === "agent" && !clientId)} onClick={() => void send.submit(q)}>{q}</button>
+              ))}
+            </div>
+          </div>
         )}
         {messages.map((m, i) => (
           <div key={i} className={`bubble ${m.role}`}>{m.content}</div>
@@ -132,37 +141,44 @@ export function AIReviewPanel({ claimId }: { claimId: string }) {
   const run = useSubmit(async () => setReview(await api<Any>(`/claims/v1/claims/${claimId}/ai-review`, { method: "POST" })));
   return (
     <Card title="AI review" actions={review && <SourceBadge source={review.source} model={review.model} />}>
-      {!review && <p className="muted">Get a triage summary, missing information, risk flags and a suggested next step, checked against this policy's wording.</p>}
+      {!review && <p className="muted">Get a triage summary, missing information, risk flags and a suggested next step, checked against this policy's wording and the claimant's documents.</p>}
       {review && (
-        <>
-          <p>{review.summary}</p>
-          <p>
-            Suggested next step: <Status value={review.recommendation} />
-            {review.suggestedApprovedAmount !== null && <> — {money(review.suggestedApprovedAmount)}</>}
-          </p>
-          {review.missingInformation.length > 0 && (
-            <>
-              <strong>Missing information</strong>
-              <ul>{review.missingInformation.map((m: string) => <li key={m}>{m}</li>)}</ul>
-            </>
-          )}
-          {review.riskFlags.length > 0 && (
-            <>
-              <strong>Risk flags</strong>
-              <ul>{review.riskFlags.map((f: Any) => <li key={f.flag}><Status value={f.severity} /> {f.flag}</li>)}</ul>
-            </>
-          )}
-          <p className="muted small">{review.rationale}</p>
-          {review.evidence && <EvidenceChecked evidence={review.evidence} />}
+        <div className="review">
           {review.autoApproval && <AutoApprovalOutcome outcome={review.autoApproval} />}
+          <div className="review-verdict">
+            <span className="muted small">Suggested next step</span>
+            <span><Status value={review.recommendation} />{review.suggestedApprovedAmount !== null && <strong> {money(review.suggestedApprovedAmount)}</strong>}</span>
+          </div>
+          <p>{review.summary}</p>
+          {(review.missingInformation.length > 0 || review.riskFlags.length > 0) && (
+            <div className="review-cols">
+              {review.riskFlags.length > 0 && (
+                <div>
+                  <h3 className="subhead">Risk flags</h3>
+                  <ul className="flag-list">{review.riskFlags.map((f: Any) => <li key={f.flag}><Status value={f.severity} /> <span>{f.flag}</span></li>)}</ul>
+                </div>
+              )}
+              {review.missingInformation.length > 0 && (
+                <div>
+                  <h3 className="subhead">Missing information</h3>
+                  <ul className="plain-list">{review.missingInformation.map((m: string) => <li key={m}>{m}</li>)}</ul>
+                </div>
+              )}
+            </div>
+          )}
+          {review.evidence && <EvidenceChecked evidence={review.evidence} />}
+          <details className="why">
+            <summary>Why the AI suggests this</summary>
+            <p className="small">{review.rationale}</p>
+          </details>
           {review.citations?.length > 0 && <Citations items={review.citations} heading="Policy wording checked" notHeld="not in this policy" />}
           <p className="muted small">
-            {review.trigger === "auto" ? "Run automatically when the claim was submitted" : "Advisory only"}. Generated {new Date(review.createdAt).toLocaleString()}; you make the decision unless it was approved automatically, and you can reopen it before payment.
+            {review.trigger === "auto" ? "Run automatically when the claim was submitted" : "Advisory only"} · {dateTime(review.createdAt)}. You make the decision unless it was approved automatically, and you can reopen it before payment.
           </p>
-        </>
+        </div>
       )}
       <FormError error={run.error} />
-      <button type="button" disabled={run.busy} onClick={() => void run.submit()}>{run.busy ? "Reviewing…" : review ? "Re-run AI review" : "Run AI review"}</button>
+      <button type="button" className={review ? "secondary" : ""} disabled={run.busy} onClick={() => void run.submit()}>{run.busy ? "Reviewing…" : review ? "Re-run AI review" : "Run AI review"}</button>
     </Card>
   );
 }
@@ -186,49 +202,63 @@ export function EvidenceChecked({ evidence }: { evidence: Any }) {
   const c = evidence.claimant ?? {};
   return (
     <>
-      <strong>Claimant</strong>
-      <p>{c.name ?? "Name unknown"}{c.age !== null && c.age !== undefined ? `, age ${c.age}` : ""}{c.city ? `, ${c.city}` : ""}{c.profileComplete ? "" : " (profile incomplete)"}</p>
-      <strong>Documents checked</strong>
+      <div className="review-facts">
+        <div>
+          <span className="muted small">Claimant</span>
+          <span>{c.name ?? "Name unknown"}{c.age !== null && c.age !== undefined ? `, age ${c.age}` : ""}{c.city ? `, ${c.city}` : ""}{c.profileComplete ? "" : " (profile incomplete)"}</span>
+        </div>
+        <div>
+          <span className="muted small">Claim history</span>
+          <span>
+            {evidence.otherClaims ? `${evidence.otherClaims} other claim(s) by this client` : "No other claims by this client"}
+            {evidence.sameIncidentDate && <> · <Status value="high" /> another claim has the same incident date</>}
+          </span>
+        </div>
+      </div>
+      <h3 className="subhead">Documents checked</h3>
       {evidence.documents?.length ? (
-        <ul>
+        <ul className="doc-checks">
           {evidence.documents.map((d: Any, i: number) => (
-            <li key={d.documentId}>
-              Document {i + 1}: {d.status === "analysed" ? (d.documentType ?? "other").replaceAll("_", " ") : d.status === "pending" ? "still being read" : NOT_ANALYSED[d.reason] ?? d.status.replaceAll("_", " ")}
-              {d.totalAmount !== null && d.totalAmount !== undefined && <> · {money(d.totalAmount)}</>}
+            <li key={d.documentId} className={d.status === "analysed" ? "" : "unread"}>
+              <div className="doc-title">
+                <span>Document {i + 1}: {d.status === "analysed" ? label(d.documentType ?? "other").toLowerCase() : d.status === "pending" ? "still being read" : NOT_ANALYSED[d.reason] ?? label(d.status).toLowerCase()}</span>
+                {d.totalAmount !== null && d.totalAmount !== undefined && <strong>{money(d.totalAmount)}</strong>}
+              </div>
               {d.summary && <div className="muted small">{d.summary}</div>}
               {d.status === "analysed" && (
-                <div className="small">
-                  {CHECK_LABELS.filter(([k]) => d.checks?.[k] !== null && d.checks?.[k] !== undefined).map(([k, label]) => (
-                    <span key={k} className={d.checks[k] ? "check-ok" : "check-bad"}>{d.checks[k] ? "✓" : "✗"} {label} </span>
+                <div className="check-chips">
+                  {CHECK_LABELS.filter(([k]) => d.checks?.[k] !== null && d.checks?.[k] !== undefined).map(([k, text]) => (
+                    <span key={k} className={d.checks[k] ? "check-ok" : "check-bad"}>{d.checks[k] ? "✓" : "✗"} {text} </span>
                   ))}
                 </div>
               )}
-              {d.concerns?.length > 0 && <div className="small">Concerns: {d.concerns.join("; ")}</div>}
+              {d.concerns?.length > 0 && <div className="small concern">Concerns: {d.concerns.join("; ")}</div>}
             </li>
           ))}
         </ul>
       ) : (
         <p className="muted">No documents attached.</p>
       )}
-      <strong>Claim history</strong>
-      <p>
-        {evidence.otherClaims ? `${evidence.otherClaims} other claim(s) by this client` : "No other claims by this client"}
-        {evidence.sameIncidentDate && <> · <Status value="high" /> another claim has the same incident date</>}
-      </p>
     </>
   );
 }
 
 /** AC-CLM-05: whether the system approved the claim itself, and if not, why it was left for an assessor. */
 export function AutoApprovalOutcome({ outcome }: { outcome: Any }) {
+  const reasons: string[] = outcome.reasons ?? [];
   return (
-    <div className="auto-approval" role="status">
-      <strong>{outcome.approved ? "Approved automatically" : "Not approved automatically"}</strong>
-      {outcome.approved ? (
-        <p className="small">The amount was within the automatic-approval limit, the AI and the standard checks both recommended approval, and every document passed its checks. Payment still needs an admin.</p>
-      ) : (
-        <ul className="small">{(outcome.reasons ?? []).map((r: string) => <li key={r}>{r}</li>)}</ul>
-      )}
+    <div className={`notice ${outcome.approved ? "ok" : "warn"}`} role="status">
+      <div>
+        <strong>{outcome.approved ? "Approved automatically" : "Not approved automatically"}</strong>
+        {outcome.approved ? (
+          <div className="small">The amount was within the automatic-approval limit, the AI and the standard checks both recommended approval, and every document passed its checks. Payment still needs an admin.</div>
+        ) : (
+          <>
+            <div className="small">It needs an assessor because:</div>
+            <ul className="small plain-list">{reasons.map((r) => <li key={r}>{r}</li>)}</ul>
+          </>
+        )}
+      </div>
     </div>
   );
 }

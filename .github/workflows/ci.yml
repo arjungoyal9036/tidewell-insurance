@@ -55,7 +55,7 @@ jobs:
           dir=services/${{ matrix.name }}; [ -d "$dir" ] || dir=${{ matrix.name }}
           docker build -f $dir/Dockerfile -t insurance/${{ matrix.name }}:${{ github.sha }} .
       - name: Container vulnerability scan
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: insurance/${{ matrix.name }}:${{ github.sha }}
           severity: HIGH,CRITICAL

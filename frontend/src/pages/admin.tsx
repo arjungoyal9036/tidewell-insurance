@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, date, money, type Page } from "../api.ts";
+import { api, date, dateTime, money, type Page } from "../api.ts";
 import { Card, DataView, FormError, Status, Table, useData, useSubmit } from "../ui.tsx";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -113,12 +113,12 @@ export function Audit() {
       <h1>Audit & security</h1>
       <Card title="Audit log (all services)" actions={<select aria-label="Outcome" value={outcome} onChange={(e) => setOutcome(e.target.value)}><option value="">All outcomes</option><option>success</option><option>denied</option></select>}>
         <DataView q={q} empty={isEmpty}>
-          {(p) => <Table rows={p.items} cols={[{ label: "When", render: (a) => new Date(a.occurredAt).toLocaleString() }, { label: "Service", render: (a) => a.service }, { label: "Actor", render: (a) => `${a.actorRole} ${a.actorId.slice(0, 8)}` }, { label: "Action", render: (a) => a.action }, { label: "Resource", render: (a) => `${a.resourceType} ${a.resourceId?.slice(0, 8) ?? ""}` }, { label: "Outcome", render: (a) => <Status value={a.outcome} /> }]} />}
+          {(p) => <Table rows={p.items} cols={[{ label: "When", render: (a) => dateTime(a.occurredAt) }, { label: "Service", render: (a) => a.service }, { label: "Actor", render: (a) => `${a.actorRole} ${a.actorId.slice(0, 8)}` }, { label: "Action", render: (a) => a.action }, { label: "Resource", render: (a) => `${a.resourceType} ${a.resourceId?.slice(0, 8) ?? ""}` }, { label: "Outcome", render: (a) => <Status value={a.outcome} /> }]} />}
         </DataView>
       </Card>
       <Card title="Security events">
         <DataView q={sec} empty={isEmpty}>
-          {(p) => <Table rows={p.items} cols={[{ label: "When", render: (s) => new Date(s.occurredAt).toLocaleString() }, { label: "Type", render: (s) => s.type }, { label: "Email", render: (s) => s.email ?? "—" }, { label: "IP", render: (s) => s.ip ?? "—" }]} />}
+          {(p) => <Table rows={p.items} cols={[{ label: "When", render: (s) => dateTime(s.occurredAt) }, { label: "Type", render: (s) => s.type }, { label: "Email", render: (s) => s.email ?? "—" }, { label: "IP", render: (s) => s.ip ?? "—" }]} />}
         </DataView>
       </Card>
     </>

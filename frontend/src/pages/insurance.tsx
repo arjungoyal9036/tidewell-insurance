@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { api, date, money, upload, type Page, type User } from "../api.ts";
+import { api, date, dateTime, label, money, upload, type Page, type User } from "../api.ts";
 import { Card, DataView, FormError, Status, Table, useData, useSubmit } from "../ui.tsx";
 import { AIReviewPanel, ClaimsAssistant } from "./claims-ai.tsx";
 import { ClaimProgress, PolicyCard } from "./dashboard.tsx";
+import { CheckIcon, ClaimIcon } from "../icons.tsx";
 import { COVERAGE_EXPLAINERS, FACTOR_EXPLAINERS } from "../content.ts";
 import { takePendingQuote } from "../public/Site.tsx";
 
@@ -214,7 +215,7 @@ export function PolicyDetail({ user }: { user: User }) {
             </Card>
           </div>
           <Card title="History">
-            <Table rows={p.history} cols={[{ label: "When", render: (h: Any) => new Date(h.at).toLocaleString() }, { label: "From", render: (h: Any) => h.from ?? "—" }, { label: "To", render: (h: Any) => <Status value={h.to} /> }, { label: "Reason", render: (h: Any) => h.reason ?? "" }]} />
+            <Table rows={p.history} cols={[{ label: "When", render: (h: Any) => dateTime(h.at) }, { label: "From", render: (h: Any) => h.from ?? "—" }, { label: "To", render: (h: Any) => <Status value={h.to} /> }, { label: "Reason", render: (h: Any) => h.reason ?? "" }]} />
           </Card>
         </>
       )}
@@ -251,61 +252,57 @@ export function Claims({ user }: { user: User }) {
     <>
       <h1>Claims</h1>
       {user.role !== "admin" && (
-        <ClaimsAssistant
-          user={user}
-          onDraft={(d) =>
-            setForm({
-              ...form,
-              ...(d.policyId ? { policyId: d.policyId } : {}),
-              ...(d.type ? { type: d.type } : {}),
-              ...(d.incidentDate ? { incidentDate: d.incidentDate } : {}),
-              ...(d.description ? { description: d.description } : {}),
-              ...(d.amountClaimed ? { amountClaimed: (d.amountClaimed / 100).toFixed(2) } : {}),
-            })
-          }
-        />
+        <p className="lede muted">Tell us what happened and attach your evidence. Small claims with clear documents can be approved within minutes.</p>
       )}
       {user.role !== "admin" && (
-        <Card title="Submit a claim">
-          <DataView q={policies} empty={isEmpty}>
-            {(p) => (
-              <form className="form" onSubmit={(e) => { e.preventDefault(); void create.submit(); }}>
-                <label>Policy
-                  <select required value={form.policyId} onChange={(e) => setForm({ ...form, policyId: e.target.value })}>
-                    <option value="">Select an active policy…</option>
-                    {p.items.map((x) => <option key={x.id} value={x.id}>{x.policyNumber} — {x.productName}</option>)}
-                  </select>
-                </label>
-                <label>Type
-                  <select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
-                    {["damage", "theft", "liability", "medical", "other"].map((t) => <option key={t}>{t}</option>)}
-                  </select>
-                </label>
-                <label>Incident date<input type="date" required value={form.incidentDate} onChange={(e) => setForm({ ...form, incidentDate: e.target.value })} /></label>
-                <label>Amount claimed (₹)<input type="number" min="0.01" step="0.01" required value={form.amountClaimed} onChange={(e) => setForm({ ...form, amountClaimed: e.target.value })} /></label>
-                <label>Description<textarea required minLength={10} maxLength={4000} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
-                <label>Evidence: medical reports, bills, police or accident reports, photos (PDF, PNG or JPEG, max 5 MB each, up to {MAX_EVIDENCE_FILES})
-                  <input type="file" multiple accept="application/pdf,image/png,image/jpeg" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} />
-                </label>
-                {files.length > 0 && (
-                  <label className="check">
-                    <input type="checkbox" checked={aiConsent} onChange={(e) => setAiConsent(e.target.checked)} />
-                    {user.role === "agent"
-                      ? "The client has agreed that AI may read these documents to speed up the claim"
-                      : "Allow AI to read these documents to speed up my claim"}
-                  </label>
-                )}
-                {files.length > 0 && <p className="muted">If you allow it, an AI model reads the documents so that a small claim with clear evidence can be approved straight away. Otherwise a claims assessor reviews them.</p>}
-                <FormError error={create.error} />
-                <button disabled={create.busy}>Submit claim</button>
-              </form>
-            )}
-          </DataView>
-        </Card>
+        <div className="claims-top">
+          <ClaimsAssistant
+            user={user}
+            onDraft={(d) =>
+              setForm({
+                ...form,
+                ...(d.policyId ? { policyId: d.policyId } : {}),
+                ...(d.type ? { type: d.type } : {}),
+                ...(d.incidentDate ? { incidentDate: d.incidentDate } : {}),
+                ...(d.description ? { description: d.description } : {}),
+                ...(d.amountClaimed ? { amountClaimed: (d.amountClaimed / 100).toFixed(2) } : {}),
+              })
+            }
+          />
+          <Card title="Submit a claim">
+            <DataView q={policies} empty={isEmpty}>
+              {(p) => (
+                <form className="form claim-form" onSubmit={(e) => { e.preventDefault(); void create.submit(); }}>
+                  <div className="row2">
+                    <label>Policy
+                      <select required value={form.policyId} onChange={(e) => setForm({ ...form, policyId: e.target.value })}>
+                        <option value="">Select an active policy…</option>
+                        {p.items.map((x) => <option key={x.id} value={x.id}>{x.policyNumber} — {x.productName}</option>)}
+                      </select>
+                    </label>
+                    <label>Type
+                      <select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
+                        {CLAIM_TYPES.map((t) => <option key={t} value={t}>{label(t)}</option>)}
+                      </select>
+                    </label>
+                  </div>
+                  <div className="row2">
+                    <label>Incident date<input type="date" required max={today()} value={form.incidentDate} onChange={(e) => setForm({ ...form, incidentDate: e.target.value })} /></label>
+                    <label>Amount claimed (₹)<input type="number" min="0.01" step="0.01" required inputMode="decimal" placeholder="e.g. 12000" value={form.amountClaimed} onChange={(e) => setForm({ ...form, amountClaimed: e.target.value })} /></label>
+                  </div>
+                  <label>What happened?<textarea required minLength={10} maxLength={4000} rows={4} placeholder="When and where it happened, what was damaged, lost or injured, and how much it costs to put right." value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
+                  <EvidencePicker files={files} onFiles={setFiles} consent={aiConsent} onConsent={setAiConsent} role={user.role} />
+                  <FormError error={create.error} />
+                  <button disabled={create.busy}>{create.busy ? (files.length ? "Uploading evidence…" : "Submitting…") : "Submit claim"}</button>
+                </form>
+              )}
+            </DataView>
+          </Card>
+        </div>
       )}
-      <Card title="All claims">
+      <Card title={user.role === "client" ? "Your claims" : "All claims"}>
         <DataView q={q} empty={isEmpty}>
-          {(p) => <Table rows={p.items} cols={[{ label: "Claim", render: (r) => <Link to={`/claims/${r.id}`}>{r.claimNumber}</Link> }, { label: "Type", render: (r) => r.type }, { label: "Amount", render: (r) => money(r.amountClaimed) }, { label: "Filed", render: (r) => date(r.createdAt) }, { label: "Progress", render: (r) => <ClaimProgress status={r.status} compact /> }, { label: "Status", render: (r) => <Status value={r.status} /> }]} />}
+          {(p) => <Table rows={p.items} cols={[{ label: "Claim", render: (r) => <Link className="nowrap" to={`/claims/${r.id}`}>{r.claimNumber}</Link> }, { label: "Type", render: (r) => label(r.type) }, { label: "Amount", render: (r) => <span className="nowrap">{money(r.amountClaimed)}</span> }, { label: "Filed", render: (r) => <span className="nowrap">{date(r.createdAt)}</span> }, { label: "Progress", render: (r) => <ClaimProgress status={r.status} compact /> }, { label: "Status", render: (r) => <Status value={r.status} /> }]} />}
         </DataView>
       </Card>
     </>
@@ -313,8 +310,76 @@ export function Claims({ user }: { user: User }) {
 }
 
 const MAX_EVIDENCE_FILES = 5;
-/** True when the claim's current approval was made by the automatic-approval rule (AC-CLM-05). */
-const autoApproved = (c: Any) => c.status !== "submitted" && c.status !== "under_review" && (c.history as Any[]).some((h) => h.kind === "status" && h.to === "approved" && h.actorId === "auto-approval") && !(c.history as Any[]).some((h) => h.kind === "status" && h.from === "approved" && h.to === "under_review");
+const CLAIM_TYPES = ["damage", "theft", "liability", "medical", "other"];
+const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+const fileSize = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+/** Evidence files plus the AC-AI-08 consent box (unticked by default). */
+function EvidencePicker({ files, onFiles, consent, onConsent, role }: { files: File[]; onFiles: (f: File[]) => void; consent: boolean; onConsent: (v: boolean) => void; role: string }) {
+  const add = (list: FileList | null) => onFiles([...files, ...Array.from(list ?? [])].slice(0, MAX_EVIDENCE_FILES));
+  return (
+    <div className="evidence">
+      <label className="dropzone">
+        <input type="file" multiple accept="application/pdf,image/png,image/jpeg" onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
+        <ClaimIcon />
+        <span><strong>Add evidence</strong>: bills, medical or police reports, repair estimates, photos</span>
+        <span className="muted small">PDF, PNG or JPEG · up to 5 MB each · {files.length}/{MAX_EVIDENCE_FILES} added</span>
+      </label>
+      {files.length > 0 && (
+        <ul className="file-list">
+          {files.map((f, i) => (
+            <li key={`${f.name}-${i}`}>
+              <span className="file-name">{f.name}</span>
+              <span className="muted small">{fileSize(f.size)}</span>
+              <button type="button" className="link small" aria-label={`Remove ${f.name}`} onClick={() => onFiles(files.filter((_, j) => j !== i))}>Remove</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {files.length > 0 && (
+        <div className={`consent ${consent ? "on" : ""}`}>
+          <label className="check">
+            <input type="checkbox" checked={consent} onChange={(e) => onConsent(e.target.checked)} />
+            <span>
+              <strong>{role === "agent" ? "The client has agreed that AI may read these documents to speed up the claim" : "Allow AI to read these documents to speed up my claim"}</strong>
+              <span className="muted small block">An AI model reads them so a small claim with clear evidence can be approved straight away. It never sees the date of birth, address or phone number. Leave this unticked and an assessor reviews them instead.</span>
+            </span>
+          </label>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const DOC_STATUS: Record<string, string> = { analysed: "Read by AI", pending: "Being read…", unreadable: "Could not be read", not_analysed: "Not read by AI" };
+
+/** The claim's evidence with each file's name and whether the AI read it (AC-AI-08). */
+function EvidenceList({ ids }: { ids: string[] }) {
+  const docs = useData(() => Promise.all(ids.map((id) => api<Any>(`/notifications/v1/documents/${id}`).catch(() => ({ id, filename: "Document", analysisStatus: null })))), [ids.join(",")]);
+  if (!ids.length) return <span className="muted">None attached</span>;
+  const items: Any[] = docs.data ?? ids.map((id) => ({ id, filename: "Loading…", analysisStatus: null }));
+  return (
+    <ul className="doc-list">
+      {items.map((d) => (
+        <li key={d.id}>
+          <a href={`/api/notifications/v1/documents/${d.id}/content`}>{d.filename}</a>
+          {d.analysisStatus && <span className={`pill ${d.analysisStatus === "analysed" ? "ok" : ""}`}>{DOC_STATUS[d.analysisStatus] ?? label(d.analysisStatus)}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The history entry where the system approved the claim (AC-CLM-05), unless an admin reopened it since. */
+const autoApproval = (c: Any): Any | undefined => {
+  const h = c.history as Any[];
+  if (c.status === "submitted" || c.status === "under_review") return undefined;
+  if (h.some((x) => x.kind === "status" && x.from === "approved" && x.to === "under_review")) return undefined;
+  return h.find((x) => x.kind === "status" && x.to === "approved" && x.actorId === "auto-approval");
+};
+
+const ACTION_LABELS: Record<string, string> = { under_review: "Start review", approved: "Approve", rejected: "Reject", paid: "Mark as paid" };
+const actorName = (h: Any) => (h.actorId === "auto-approval" ? "automatic approval" : (h.actorRole as string));
 
 export function ClaimDetail({ user }: { user: User }) {
   const { id } = useParams();
@@ -331,51 +396,98 @@ export function ClaimDetail({ user }: { user: User }) {
   }, q.reload);
   // An approved, unpaid claim can be reopened (back to under review) with a reason, e.g. a wrong automatic approval.
   const next: Record<string, string[]> = { submitted: ["under_review"], under_review: ["approved", "rejected"], approved: ["paid", "under_review"] };
+  const staff = user.role !== "client";
   return (
     <DataView q={q}>
-      {(c) => (
-        <>
-          <h1>{c.claimNumber} <Status value={c.status} /> {autoApproved(c) && <span className="badge approved">Auto-approved by system</span>}</h1>
-          <ClaimProgress status={c.status} />
-          <div className="grid">
-            <Card title="Details">
-              <dl>
-                <dt>Type</dt><dd>{c.type}</dd>
-                <dt>Incident</dt><dd>{date(c.incidentDate)}</dd>
-                <dt>Claimed</dt><dd>{money(c.amountClaimed)}</dd>
-                <dt>Approved</dt><dd>{c.approvedAmount ? money(c.approvedAmount) : "—"}</dd>
-                <dt>Evidence</dt><dd>{c.documentIds.length ? c.documentIds.map((d: string) => <a key={d} href={`/api/notifications/v1/documents/${d}/content`}>file </a>) : "none"}</dd>
-              </dl>
-              <p>{c.description}</p>
+      {(c) => {
+        const auto = autoApproval(c);
+        return (
+          <>
+            <Link to="/claims" className="back-link">← All claims</Link>
+            <div className="detail-head">
+              <h1>{c.claimNumber} <Status value={c.status} /> {auto && <span className="badge approved">Auto-approved by system</span>}</h1>
+              <p className="muted">{label(c.type)} · {money(c.amountClaimed)} claimed · filed {date(c.createdAt)}</p>
+            </div>
+            {auto && (
+              <div className="notice ok" role="status">
+                <CheckIcon />
+                <div>
+                  <strong>Approved automatically on {dateTime(auto.at)}</strong>
+                  <div className="small">
+                    The evidence was read and checked, and both the AI and the standard checks agreed.{" "}
+                    {user.role === "admin" ? "Pay it, or reopen it with a reason if something looks wrong." : c.status === "paid" ? "The payout has been made." : "An assessor will arrange payment."}
+                  </div>
+                </div>
+              </div>
+            )}
+            <ClaimProgress status={c.status} />
+            <div className={`detail-grid${staff ? "" : " single"}`}>
+              <div className="detail-main">
+                <Card title="Details">
+                  <dl className="facts">
+                    <dt>Type</dt><dd>{label(c.type)}</dd>
+                    <dt>Incident date</dt><dd>{date(c.incidentDate)}</dd>
+                    <dt>Claimed</dt><dd>{money(c.amountClaimed)}</dd>
+                    <dt>Approved</dt><dd>{c.approvedAmount ? <strong>{money(c.approvedAmount)}</strong> : "—"}</dd>
+                    {c.payoutReference && <><dt>Payout reference</dt><dd>{c.payoutReference}</dd></>}
+                    <dt>Evidence</dt><dd><EvidenceList ids={c.documentIds} /></dd>
+                  </dl>
+                  <h3 className="subhead">What happened</h3>
+                  <p className="description">{String(c.description).trim()}</p>
+                </Card>
+                {user.role === "admin" && <AIReviewPanel claimId={c.id} />}
+              </div>
+              {staff && (
+                <aside className="detail-side">
+                  {user.role === "admin" && next[c.status] && (
+                    <Card title="Decision">
+                      <form className="form" onSubmit={(e) => e.preventDefault()}>
+                        {c.status === "submitted" && <p className="muted small">Start the review to approve or reject this claim.</p>}
+                        {c.status === "under_review" && <label>Approved amount (₹)<input type="number" step="0.01" placeholder={String(c.amountClaimed / 100)} value={decision.approvedAmount} onChange={(e) => setDecision({ ...decision, approvedAmount: e.target.value })} /></label>}
+                        {c.status === "under_review" && <label>Reason (needed to reject)<input value={decision.reason} onChange={(e) => setDecision({ ...decision, reason: e.target.value })} /></label>}
+                        {c.status === "approved" && <label>Payout reference<input placeholder="e.g. NEFT-0001" value={decision.payoutReference} onChange={(e) => setDecision({ ...decision, payoutReference: e.target.value })} /></label>}
+                        {c.status === "approved" && <label>Reason (needed to reopen)<input value={decision.reason} onChange={(e) => setDecision({ ...decision, reason: e.target.value })} /></label>}
+                        <FormError error={transition.error} />
+                        <div className="actions">
+                          {next[c.status]!.map((to) => {
+                            const reopen = c.status === "approved" && to === "under_review";
+                            return (
+                              <button key={to} type="button" disabled={transition.busy} className={to === "rejected" ? "danger" : reopen ? "secondary" : ""} onClick={() => void transition.submit(to)}>
+                                {reopen ? "Reopen" : ACTION_LABELS[to] ?? label(to)}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </form>
+                    </Card>
+                  )}
+                  <Card title="Add a status note">
+                    <form className="form" onSubmit={(e) => { e.preventDefault(); void addNote.submit(); }}>
+                      <textarea required rows={3} placeholder="Shown to the client in the timeline" value={note} onChange={(e) => setNote(e.target.value)} />
+                      <FormError error={addNote.error} />
+                      <button className="secondary" disabled={addNote.busy}>Add note</button>
+                    </form>
+                  </Card>
+                </aside>
+              )}
+            </div>
+            <Card title="Timeline">
+              <ol className="timeline-list">
+                {[...(c.history as Any[])].reverse().map((h, i) => (
+                  <li key={i} className={h.actorId === "auto-approval" ? "auto" : ""}>
+                    <div className="tl-head">
+                      {h.kind === "status" ? <Status value={h.to} /> : <span className="badge">{label(h.kind)}</span>}
+                      <span className="small">by {actorName(h)}</span>
+                      <span className="muted small tl-when">{dateTime(h.at)}</span>
+                    </div>
+                    {h.text && <p className="small tl-text">{h.text}</p>}
+                  </li>
+                ))}
+              </ol>
             </Card>
-            {user.role === "admin" && <AIReviewPanel claimId={c.id} />}
-            {user.role === "admin" && next[c.status] && (
-              <Card title="Decision">
-                <form className="form" onSubmit={(e) => e.preventDefault()}>
-                  {c.status === "under_review" && <label>Approved amount (₹)<input type="number" step="0.01" value={decision.approvedAmount} onChange={(e) => setDecision({ ...decision, approvedAmount: e.target.value })} /></label>}
-                  {c.status === "under_review" && <label>Rejection reason<input value={decision.reason} onChange={(e) => setDecision({ ...decision, reason: e.target.value })} /></label>}
-                  {c.status === "approved" && <label>Payout reference<input value={decision.payoutReference} onChange={(e) => setDecision({ ...decision, payoutReference: e.target.value })} /></label>}
-                  {c.status === "approved" && <label>Reason for reopening<input value={decision.reason} onChange={(e) => setDecision({ ...decision, reason: e.target.value })} /></label>}
-                  <FormError error={transition.error} />
-                  <div className="actions">{next[c.status]!.map((to) => <button key={to} type="button" onClick={() => void transition.submit(to)}>{c.status === "approved" && to === "under_review" ? "reopen" : to.replace("_", " ")}</button>)}</div>
-                </form>
-              </Card>
-            )}
-            {user.role !== "client" && (
-              <Card title="Add a status note">
-                <form className="form" onSubmit={(e) => { e.preventDefault(); void addNote.submit(); }}>
-                  <textarea required value={note} onChange={(e) => setNote(e.target.value)} />
-                  <FormError error={addNote.error} />
-                  <button>Add note</button>
-                </form>
-              </Card>
-            )}
-          </div>
-          <Card title="Timeline">
-            <Table rows={c.history} cols={[{ label: "When", render: (h: Any) => new Date(h.at).toLocaleString() }, { label: "Event", render: (h: Any) => (h.kind === "status" ? <Status value={h.to} /> : h.kind) }, { label: "By", render: (h: Any) => (h.actorId === "auto-approval" ? "automatic approval" : h.actorRole) }, { label: "Note", render: (h: Any) => h.text ?? "" }]} />
-          </Card>
-        </>
-      )}
+          </>
+        );
+      }}
     </DataView>
   );
 }
@@ -429,7 +541,7 @@ export function Notifications() {
             <ul className="inbox">
               {p.items.map((n) => (
                 <li key={n.id} className={n.read ? "read" : ""}>
-                  <strong>{n.title}</strong> <span className="muted small">{new Date(n.createdAt).toLocaleString()}</span>
+                  <strong>{n.title}</strong> <span className="muted small">{dateTime(n.createdAt)}</span>
                   <div>{n.body}</div>
                   {!n.read && <button className="link" onClick={() => void read.submit(n.id)}>Mark as read</button>}
                 </li>
