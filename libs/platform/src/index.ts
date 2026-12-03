@@ -14,3 +14,4 @@ export * from "./bootstrap.ts";
 export { platformMigrations } from "./platform-migration.ts";
 export * from "./seed-data.ts";
 export * from "./money.ts";
+export * from "./worker.ts";

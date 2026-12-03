@@ -78,6 +78,14 @@ Gateway prefixes: `identity`, `customers`, `policies`, `claims`, `payments` and 
 - The AI is advisory: it has no tools and never changes state. Always re-validate model output server-side, and keep
   user text as delimited data in prompts. Tests inject a `ClaimsAI` (rules, or a hostile fake); never call the real API in tests.
 - Frontend: `frontend/src/pages/claims-ai.tsx` (`ClaimsAssistant` on the Claims page, `AIReviewPanel` on the claim detail page for admins).
+- Evidence reading (AC-AI-08): notification-document `document-ai.ts` + `analysis-worker.ts` read only consented
+  uploads (`aiConsent` multipart field, sent before the file) and publish `DocumentAnalyzed`. Shared model transport:
+  `@insurance/platform/ai` (`JsonModelClient`). `DOCUMENT_AI_MODE=auto|claude|azure-openai|off`.
+- Review inputs (AC-AI-09): claims `review-input.ts` builds the claimant (name, age, city only: never DOB, address,
+  phone, email), document checks, history; `assessEvidence` in `assistant.ts` turns them into rules flags.
+- Auto-approval (AC-CLM-05): claims `auto-triage.ts` worker, `CLAIMS_AUTO_APPROVE_MAX` (rupees, 0 = off), actor
+  `auto-approval`/`system`; admins can reopen `approved → under_review`. Background jobs use `rt.addWorker`, and e2e
+  `sys.settle()` runs them.
 
 ## Documents (Azure Blob Storage)
 - `services/notification-document/src/storage.ts`: `DocumentStore` (`DbDocumentStore` | `BlobDocumentStore` over a

@@ -33,7 +33,16 @@ export async function publishCustomerUpdated(q: Queryable, r: Row, ctx: { actor:
     aggregateVersion: c.version,
     actor: ctx.actor,
     correlationId: ctx.correlationId,
-    payload: { customerId: c.id, fullName: c.fullName, email: c.email, phone: c.phone, profileComplete: c.profileComplete },
+    // dateOfBirth and city feed the claims review projection (AC-AI-09); the full address and phone stay here.
+    payload: {
+      customerId: c.id,
+      fullName: c.fullName,
+      email: c.email,
+      phone: c.phone,
+      profileComplete: c.profileComplete,
+      dateOfBirth: c.dateOfBirth ?? null,
+      city: (c.address as Address | null)?.city ?? null,
+    },
   });
 }
 

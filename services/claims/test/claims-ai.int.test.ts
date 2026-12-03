@@ -53,6 +53,17 @@ const hostileAI: ClaimsAI = {
 };
 let lastHostileReview: ReviewInput | null = null;
 
+/** Review-input fields a provider test doesn't care about. */
+const NO_EXTRAS = {
+  claimant: { name: null, age: null, city: null, profileComplete: false },
+  documents: [],
+  priorClaimsOnPolicy: [],
+  claimHistory: [],
+  statusHistory: [],
+  notes: [],
+  wording: [],
+} satisfies Partial<ReviewInput>;
+
 let infra: ReturnType<typeof testInfra>;
 let keys: TestKeys;
 let rules: ServiceRuntime;
@@ -407,17 +418,47 @@ describe("[AC-AI-04] Azure OpenAI provider (gpt-oss-20b), against a fake HTTP en
       completion("```json\n" + JSON.stringify(reviewJson) + "\n```"),
     ]);
     const reviewInput: ReviewInput = {
+      ...NO_EXTRAS,
       claim: { claimNumber: "CLM-1", type: "damage", incidentDate: "2026-01-01", description: "d", amountClaimed: 100, currency: "INR", documentCount: 1, status: "submitted", createdAt: "2026-01-02" },
-      policy: { sumInsured: 1000, startDate: "2025-01-01", endDate: null, status: "active" },
-      priorClaimsOnPolicy: [],
-      notes: [],
-      wording: [],
+      policy: { sumInsured: 1000, startDate: "2025-01-01", endDate: null, status: "active", productName: null, coverages: [] },
     };
     const out = await new AzureOpenAIClaimsAI(cfg, fetchFn).review(reviewInput);
     expect(calls[1]!.body.response_format).toEqual({ type: "json_object" });
     expect(calls[1]!.body.messages[0].content).toContain("Reasoning: high");
     expect(calls[1]!.body.messages[0].content).toContain('"suggestedApprovedAmount"');
     expect(out).toMatchObject({ source: "azure-openai", model: "gpt-oss-20b", review: { riskFlags: [{ flag: "f", severity: "low" }], citations: ["A-1"] } });
+  });
+
+  it("[AC-AI-07] sends amounts as rupee text next to labelled paise, never as a bare paise number", async () => {
+    const { calls, fetchFn } = recorder([
+      completion(JSON.stringify({ reply: "ok", draft: null, citations: [] })),
+      completion(JSON.stringify({ summary: "s", missingInformation: [], riskFlags: [], recommendation: "request_info", suggestedApprovedAmount: null, rationale: "r", citations: [] })),
+    ]);
+    const ai = new AzureOpenAIClaimsAI(cfg, fetchFn);
+    await ai.chat({
+      ...chatInput,
+      policies: [{ policyId: "p1", policyNumber: "POL-1", sumInsured: 500_000_000, currency: "INR", startDate: "2026-01-01", endDate: null, status: "active" }],
+      claims: [{ claimNumber: "CLM-1", policyNumber: "POL-1", type: "theft", status: "submitted", amountClaimed: 3_000_000, approvedAmount: null, incidentDate: "2026-02-01", createdAt: "2026-02-02" }],
+    });
+    await ai.review({
+      ...NO_EXTRAS,
+      claim: { claimNumber: "CLM-1", type: "theft", incidentDate: "2026-02-01", description: "d", amountClaimed: 3_000_000, currency: "INR", documentCount: 0, status: "submitted", createdAt: "2026-02-02" },
+      policy: { sumInsured: 500_000_000, startDate: "2026-01-01", endDate: null, status: "active", productName: null, coverages: [] },
+      priorClaimsOnPolicy: [{ status: "paid", amountClaimed: 125_050, incidentDate: "2026-01-10" }],
+    });
+    const chatData = JSON.parse(/<account_data>\n(.*)\n<\/account_data>/.exec(calls[0]!.body.messages[1].content)![1]!);
+    expect(chatData.policies[0]).toMatchObject({ sumInsured: "₹50,00,000", sumInsuredPaise: 500_000_000 });
+    expect(chatData.claims[0]).toMatchObject({ amountClaimed: "₹30,000", amountClaimedPaise: 3_000_000, approvedAmount: null, approvedAmountPaise: null });
+
+    const file = JSON.parse(/<claim_file>\n([\s\S]*)\n<\/claim_file>/.exec(calls[1]!.body.messages[1].content)![1]!);
+    expect(file.claim).toMatchObject({ amountClaimed: "₹30,000", amountClaimedPaise: 3_000_000 });
+    expect(file.policy).toMatchObject({ sumInsured: "₹50,00,000", sumInsuredPaise: 500_000_000 });
+    expect(file.priorClaimsOnPolicy[0]).toMatchObject({ amountClaimed: "₹1,250.50", amountClaimedPaise: 125_050 });
+
+    // No field without the Paise suffix carries a raw number of paise.
+    for (const content of [calls[0]!.body.messages[1].content, calls[1]!.body.messages[1].content])
+      expect(content).not.toMatch(/"(amountClaimed|approvedAmount|sumInsured)":\s*\d/);
+    for (const call of calls) expect(call.body.messages[0].content).toMatch(/quote the rupee text exactly/);
   });
 
   it("falls back to the offline engine on bad output, truncation or an HTTP error", async () => {

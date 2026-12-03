@@ -227,19 +227,24 @@ export function Claims({ user }: { user: User }) {
   const q = useData(() => api<Page<Any>>("/claims/v1/claims?limit=100"), []);
   const policies = useData(() => api<Page<Any>>("/policies/v1/policies?status=active&limit=100"), []);
   const [form, setForm] = useState<Any>({ policyId: "", type: "damage", incidentDate: "", description: "", amountClaimed: "" });
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  // AC-AI-08: documents are only read by AI when this is ticked (off by default).
+  const [aiConsent, setAiConsent] = useState(false);
   const create = useSubmit(async () => {
+    if (files.length > MAX_EVIDENCE_FILES) throw new Error(`Attach at most ${MAX_EVIDENCE_FILES} files`);
     const documentIds: string[] = [];
-    if (file) {
-      const policy = policies.data?.items.find((p) => p.id === form.policyId);
+    const policy = policies.data?.items.find((p) => p.id === form.policyId);
+    for (const file of files) {
       const fd = new FormData();
       fd.append("clientId", policy?.clientId ?? "");
+      if (aiConsent) fd.append("aiConsent", "true"); // fields must come before the file
       fd.append("file", file);
       documentIds.push((await upload<Any>("/notifications/v1/documents", fd)).id);
     }
     await api("/claims/v1/claims", { method: "POST", body: { ...form, amountClaimed: Math.round(Number(form.amountClaimed) * 100), documentIds } });
     setForm({ ...form, description: "", amountClaimed: "" });
-    setFile(null);
+    setFiles([]);
+    setAiConsent(false);
   }, q.reload);
 
   return (
@@ -279,7 +284,18 @@ export function Claims({ user }: { user: User }) {
                 <label>Incident date<input type="date" required value={form.incidentDate} onChange={(e) => setForm({ ...form, incidentDate: e.target.value })} /></label>
                 <label>Amount claimed (₹)<input type="number" min="0.01" step="0.01" required value={form.amountClaimed} onChange={(e) => setForm({ ...form, amountClaimed: e.target.value })} /></label>
                 <label>Description<textarea required minLength={10} maxLength={4000} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
-                <label>Evidence (PDF, PNG or JPEG, max 5 MB)<input type="file" accept="application/pdf,image/png,image/jpeg" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>
+                <label>Evidence: medical reports, bills, police or accident reports, photos (PDF, PNG or JPEG, max 5 MB each, up to {MAX_EVIDENCE_FILES})
+                  <input type="file" multiple accept="application/pdf,image/png,image/jpeg" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} />
+                </label>
+                {files.length > 0 && (
+                  <label className="check">
+                    <input type="checkbox" checked={aiConsent} onChange={(e) => setAiConsent(e.target.checked)} />
+                    {user.role === "agent"
+                      ? "The client has agreed that AI may read these documents to speed up the claim"
+                      : "Allow AI to read these documents to speed up my claim"}
+                  </label>
+                )}
+                {files.length > 0 && <p className="muted">If you allow it, an AI model reads the documents so that a small claim with clear evidence can be approved straight away. Otherwise a claims assessor reviews them.</p>}
                 <FormError error={create.error} />
                 <button disabled={create.busy}>Submit claim</button>
               </form>
@@ -296,6 +312,10 @@ export function Claims({ user }: { user: User }) {
   );
 }
 
+const MAX_EVIDENCE_FILES = 5;
+/** True when the claim's current approval was made by the automatic-approval rule (AC-CLM-05). */
+const autoApproved = (c: Any) => c.status !== "submitted" && c.status !== "under_review" && (c.history as Any[]).some((h) => h.kind === "status" && h.to === "approved" && h.actorId === "auto-approval") && !(c.history as Any[]).some((h) => h.kind === "status" && h.from === "approved" && h.to === "under_review");
+
 export function ClaimDetail({ user }: { user: User }) {
   const { id } = useParams();
   const q = useData(() => api<Any>(`/claims/v1/claims/${id}`), [id]);
@@ -304,17 +324,18 @@ export function ClaimDetail({ user }: { user: User }) {
   const addNote = useSubmit(() => api(`/claims/v1/claims/${id}/notes`, { method: "POST", body: { text: note } }).then(() => setNote("")), q.reload);
   const transition = useSubmit((to: string) => {
     const body: Any = { to };
-    if (to === "rejected") body.reason = decision.reason;
+    if (to === "rejected" || to === "under_review") body.reason = decision.reason || undefined;
     if (to === "approved") body.approvedAmount = Math.round(Number(decision.approvedAmount) * 100);
     if (to === "paid") body.payoutReference = decision.payoutReference;
     return api(`/claims/v1/claims/${id}/transitions`, { method: "POST", body });
   }, q.reload);
-  const next: Record<string, string[]> = { submitted: ["under_review"], under_review: ["approved", "rejected"], approved: ["paid"] };
+  // An approved, unpaid claim can be reopened (back to under review) with a reason, e.g. a wrong automatic approval.
+  const next: Record<string, string[]> = { submitted: ["under_review"], under_review: ["approved", "rejected"], approved: ["paid", "under_review"] };
   return (
     <DataView q={q}>
       {(c) => (
         <>
-          <h1>{c.claimNumber} <Status value={c.status} /></h1>
+          <h1>{c.claimNumber} <Status value={c.status} /> {autoApproved(c) && <span className="badge approved">Auto-approved by system</span>}</h1>
           <ClaimProgress status={c.status} />
           <div className="grid">
             <Card title="Details">
@@ -334,8 +355,9 @@ export function ClaimDetail({ user }: { user: User }) {
                   {c.status === "under_review" && <label>Approved amount (₹)<input type="number" step="0.01" value={decision.approvedAmount} onChange={(e) => setDecision({ ...decision, approvedAmount: e.target.value })} /></label>}
                   {c.status === "under_review" && <label>Rejection reason<input value={decision.reason} onChange={(e) => setDecision({ ...decision, reason: e.target.value })} /></label>}
                   {c.status === "approved" && <label>Payout reference<input value={decision.payoutReference} onChange={(e) => setDecision({ ...decision, payoutReference: e.target.value })} /></label>}
+                  {c.status === "approved" && <label>Reason for reopening<input value={decision.reason} onChange={(e) => setDecision({ ...decision, reason: e.target.value })} /></label>}
                   <FormError error={transition.error} />
-                  <div className="actions">{next[c.status]!.map((to) => <button key={to} type="button" onClick={() => void transition.submit(to)}>{to.replace("_", " ")}</button>)}</div>
+                  <div className="actions">{next[c.status]!.map((to) => <button key={to} type="button" onClick={() => void transition.submit(to)}>{c.status === "approved" && to === "under_review" ? "reopen" : to.replace("_", " ")}</button>)}</div>
                 </form>
               </Card>
             )}
@@ -350,7 +372,7 @@ export function ClaimDetail({ user }: { user: User }) {
             )}
           </div>
           <Card title="Timeline">
-            <Table rows={c.history} cols={[{ label: "When", render: (h: Any) => new Date(h.at).toLocaleString() }, { label: "Event", render: (h: Any) => (h.kind === "status" ? <Status value={h.to} /> : h.kind) }, { label: "By", render: (h: Any) => h.actorRole }, { label: "Note", render: (h: Any) => h.text ?? "" }]} />
+            <Table rows={c.history} cols={[{ label: "When", render: (h: Any) => new Date(h.at).toLocaleString() }, { label: "Event", render: (h: Any) => (h.kind === "status" ? <Status value={h.to} /> : h.kind) }, { label: "By", render: (h: Any) => (h.actorId === "auto-approval" ? "automatic approval" : h.actorRole) }, { label: "Note", render: (h: Any) => h.text ?? "" }]} />
           </Card>
         </>
       )}

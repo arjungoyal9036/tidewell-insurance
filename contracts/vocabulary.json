@@ -18,7 +18,7 @@
   "claimTransitions": {
     "submitted": ["under_review"],
     "under_review": ["approved", "rejected"],
-    "approved": ["paid"],
+    "approved": ["paid", "under_review"],
     "rejected": [],
     "paid": []
   },

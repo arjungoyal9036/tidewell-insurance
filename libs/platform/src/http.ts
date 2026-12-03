@@ -13,6 +13,7 @@ import { OutboxRelay, idempotentHandler } from "./outbox.ts";
 import { writeAudit, registerAuditRoutes } from "./audit.ts";
 import type { Principal, Role } from "./principals.ts";
 import { createLogger } from "./logger.ts";
+import { PollingWorker } from "./worker.ts";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -89,6 +90,8 @@ export class ServiceRuntime {
   readonly service: ServiceName;
   private readonly opts: RuntimeOptions;
   private readonly handlers = new Map<string, ConsumerFn>();
+  /** Background jobs (see PollingWorker); started with the relay, stopped on close. */
+  readonly workers: PollingWorker[] = [];
   private readonly eventsConsumed: Counter;
 
   constructor(opts: RuntimeOptions) {
@@ -262,6 +265,24 @@ export class ServiceRuntime {
     this.handlers.set(eventType, handler);
   }
 
+  /** Registers a background job. It starts with the relay (listen / ready({ relay: true }) / startWorkers). */
+  addWorker(name: string, run: () => Promise<number>, intervalMs?: number): PollingWorker {
+    const w = new PollingWorker(name, run, this.log, intervalMs);
+    this.workers.push(w);
+    return w;
+  }
+
+  /** Runs every worker once (tests and the in-process system); returns the number of items handled. */
+  async runWorkers(): Promise<number> {
+    let n = 0;
+    for (const w of this.workers) n += await w.runOnce();
+    return n;
+  }
+
+  startWorkers(): void {
+    for (const w of this.workers) w.start();
+  }
+
   consumedEventTypes(): string[] {
     return [...this.handlers.keys()].sort();
   }
@@ -289,7 +310,10 @@ export class ServiceRuntime {
     await this.migrate();
     await this.startConsumers();
     await this.app.ready();
-    if (opts.relay) this.relay.start();
+    if (opts.relay) {
+      this.relay.start();
+      this.startWorkers();
+    }
   }
 
   async listen(port: number, host = "0.0.0.0"): Promise<void> {
@@ -298,6 +322,7 @@ export class ServiceRuntime {
   }
 
   async close(): Promise<void> {
+    for (const w of this.workers) await w.stop();
     await this.relay.stop();
     await this.app.close();
     await this.bus.close();

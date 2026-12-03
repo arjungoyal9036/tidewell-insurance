@@ -20,6 +20,7 @@ finds the tests that validate a criterion.
 | US-C05 | As a client I can convert a quote into a policy application and submit it.            | AC-POL-01                         |
 | US-C06 | As a client I can view policy status, documents, coverage and renewal (end) dates.    | AC-POL-02, AC-DOC-01, AC-DOC-02   |
 | US-C07 | As a client I can submit, update (while `submitted`), and track claims.               | AC-CLM-01, AC-CLM-02, AC-CLM-03   |
+| US-C11 | As a client I decide whether an AI may read the evidence I upload.                    | AC-AI-08                          |
 | US-C08 | As a client I can pay invoices and see my payment history.                            | AC-PAY-01, AC-PAY-02, AC-POL-03   |
 | US-C09 | As a client I receive notifications and manage my notification preferences.           | AC-NTF-01, AC-NTF-02              |
 | US-C10 | As a client (or my agent) I can chat with an AI claims assistant that helps me prepare a claim, explains claim status, and answers "is this covered?" from my policy wording. | AC-AI-01, AC-AI-02, AC-AI-05 |
@@ -46,7 +47,8 @@ finds the tests that validate a criterion.
 | US-D05 | As an admin I configure notification templates and operational settings.                        | AC-NTF-03, AC-ADM-01   |
 | US-D06 | As an admin I suspend or deactivate accounts and investigate security events.                   | AC-AUTH-03, AC-SEC-01  |
 | US-D07 | As an admin I can issue refunds.                                                                | AC-PAY-03, AC-ADM-01   |
-| US-D08 | As an admin assessor I can request an AI triage of a claim (summary, missing info, risk flags, suggested next step), checked against the policy wording. | AC-AI-03, AC-AI-04, AC-AI-06 |
+| US-D08 | As an admin assessor I can request an AI triage of a claim (summary, missing info, risk flags, suggested next step), checked against the policy wording, the claimant's documents and claim history. | AC-AI-03, AC-AI-04, AC-AI-06, AC-AI-09 |
+| US-D09 | As an admin I want small claims with clean, verified evidence approved automatically, so assessors spend time on the rest; I can reopen one before payment. | AC-CLM-05, AC-CLM-01 |
 
 ## 2. Acceptance criteria (executable)
 
@@ -94,14 +96,28 @@ finds the tests that validate a criterion.
 
 ### Claims
 
-- **AC-CLM-01**: Claim transitions are limited to `submitted → under_review → approved|rejected`, `approved → paid`.
-  Any other transition returns `409 INVALID_TRANSITION`. Only admins (assessors) decide claims.
+- **AC-CLM-01**: Claim transitions are limited to `submitted → under_review → approved|rejected`, `approved → paid`,
+  and `approved → under_review` (reopen, reason required). Any other transition returns `409 INVALID_TRANSITION`. Only
+  admins (assessors) decide claims, apart from the automatic approval in AC-CLM-05.
 - **AC-CLM-02**: A claim can be submitted only against an `active` policy that the claimant may access. The
   `amountClaimed` must be greater than 0 and no more than the policy's sum insured.
 - **AC-CLM-03**: A client or assigned agent may update a claim's description, amount and documents only while it is
   `submitted`.
 - **AC-CLM-04**: Every claim keeps an append-only status history. Agents and admins can add notes that the client
   can see.
+- **AC-CLM-05**: Small, clean claims are approved automatically. When `CLAIMS_AUTO_APPROVE_MAX` (rupees; `0`, the
+  default, turns it off) is set, claims triages each `submitted` claim in the background once every consented
+  document has a `DocumentAnalyzed` result (it gives up after 24 hours and leaves the claim to an admin). It stores an
+  AI review (`trigger: auto`) and approves the claim only if all of these hold: the amount is at most the threshold and
+  the sum insured; the policy is active and the incident is inside the policy period; the AI review comes from a model
+  (not `rules`), recommends `approve` and raises no risk flags of any severity; the offline engine also recommends `approve` with no risk flags and no
+  missing information; and the claim has at least one document, every one of which is consented, analysed and passes
+  every check (AC-AI-09), and at least one of which names the claimant. The approval runs `submitted → under_review → approved` with `approvedAmount = amountClaimed`
+  as actor `{ id: "auto-approval", role: "system" }` in one transaction, writes both history entries, two
+  `ClaimStatusChanged` events and the audit action `claim.auto_approved`, and does nothing if the claim changed
+  meanwhile. Otherwise the claim is left unchanged and the reasons are stored with the review. Claims are never
+  rejected or paid automatically. An admin can reopen an approved, unpaid claim (`approved → under_review`, reason
+  required).
 
 ### Payments
 
@@ -178,6 +194,33 @@ finds the tests that validate a criterion.
   (same shape as AC-AI-05), stored with the review and recorded in the audit entry; ids that were not retrieved for
   that claim are dropped. The offline engine flags a matched coverage the policy does not include as `high` and a
   matched exclusion as `medium`, which leads to `request_info`. Reviews stored earlier return `citations: []`.
+- **AC-AI-07**: Money given to the model is unambiguous. In the chat account data and the review claim file, every
+  amount appears as rupee text (for example `amountClaimed: "₹30,000"`, formatted like `formatMoney`) next to the same
+  value in integer paise under a name ending in `Paise` (`amountClaimedPaise: 3000000`). No bare paise number is sent
+  under an unlabelled name. Both prompts tell the model to quote the rupee text to people and to use paise only for
+  `draft.amountClaimed` and `suggestedApprovedAmount`.
+- **AC-AI-08**: Claim evidence is read by an AI model only with consent. The upload form field `aiConsent=true`
+  records consent (who and when) on the document; without it the file is stored but never sent to a model.
+  notification-document analyses each consented upload in the background (PNG/JPEG as images, PDFs as their text, or
+  as a PDF for Claude) and publishes `DocumentAnalyzed` with `status` `analysed`, `unreadable` (`scanned_pdf`) or
+  `not_analysed` (`no_consent`, `no_model`, `failed` after 3 attempts). The analysis is schema-checked and trimmed
+  server-side (document type enum, `YYYY-MM-DD` dates, integer paise, capped text); text inside a document is data,
+  never instructions. `GET /v1/documents/{id}` returns `aiConsent` and `analysisStatus`. The provider is chosen by
+  `DOCUMENT_AI_MODE` (`auto`, `claude`, `azure-openai`, `off`) with the same credentials as AC-AI-04.
+- **AC-AI-09**: The AI review sees the claimant, the claim's documents and the claim history, with minimal personal
+  data. Claims keeps a projection of `CustomerUpdated` (name, date of birth, city) and of `DocumentAnalyzed`. The claim
+  file sent to the model contains the claimant's name, age and city only (never date of birth, address, phone or
+  email); the policy's product and coverages; for each attached document that belongs to the claimant, its type,
+  summary, facts, concerns and app-computed checks (`nameMatchesClaimant`, `dobMatchesClaimant`,
+  `incidentDateMatchesClaim` within 3 days, `datedWithinPolicyPeriod`, `consented`, `analysed`) but not the name or
+  date of birth read from it (a date of birth the reader repeated in its summary, facts or concerns is removed
+  before the review); the client's other claims across all policies (newest 10); and this claim's status
+  history without actor ids. A finding for another client's document is ignored. The offline engine requires
+  evidence by claim type (medical: medical report or hospital bill; theft: police report; damage: photo, repair
+  estimate or accident report; liability: accident or police report), lists pending, unreadable or unconsented
+  documents as missing information, flags a name or date-of-birth mismatch, a document dated before the policy start,
+  or another claim with the same incident date as `high`, and an incident-date mismatch, a document total under 80% of
+  the amount claimed, analyser concerns, or 2+ other claims in 12 months as `medium`.
 
 ### UI
 

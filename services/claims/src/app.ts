@@ -31,6 +31,9 @@ import {
   type TokenVerifier,
 } from "@insurance/platform";
 import { CLAIM_TYPES, claimsAIFromEnv, type ClaimDraft, type ClaimsAI } from "./assistant.ts";
+import { queueTriage, runAutoTriage, wakeTriageForDocument } from "./auto-triage.ts";
+import { buildReviewInput } from "./review-input.ts";
+import { sanitizeReview, storeReview } from "./review.ts";
 import { applyProductUpdated, retrieveWording } from "./wording.ts";
 
 const vocab = JSON.parse(readFileSync(fileURLToPath(new URL("../../../contracts/vocabulary.json", import.meta.url)), "utf8"));
@@ -65,10 +68,13 @@ export interface Deps {
   logger?: Logger;
   /** Claims AI agent; defaults to CLAIMS_AI_MODE selection (Claude, Azure OpenAI, or the offline rule engine). */
   ai?: ClaimsAI;
+  /** AC-CLM-05: largest claim (paise) that may be approved automatically; 0 (default) turns it off. */
+  autoApproveMaxPaise?: number;
 }
 
 export async function buildClaimsService(deps: Deps): Promise<ServiceRuntime> {
   const { db } = deps;
+  const autoApproveMax = deps.autoApproveMaxPaise ?? 0;
   const rt = new ServiceRuntime({
     service: "claims",
     description: "Claim intake, evidence references, assessor assignment, decisions and lifecycle",
@@ -109,6 +115,29 @@ export async function buildClaimsService(deps: Deps): Promise<ServiceRuntime> {
       ],
     );
   rt.on("ProductUpdated", (e, q) => applyProductUpdated(q, e));
+  // AC-AI-09: minimal claimant profile (name, date of birth, city) for the review; version-guarded.
+  rt.on("CustomerUpdated", async (e, q) => {
+    const p = e.payload as { customerId: string; fullName: string; profileComplete: boolean; dateOfBirth?: string | null; city?: string | null };
+    await q.query(
+      `INSERT INTO client_profiles (client_id, full_name, date_of_birth, city, profile_complete, version) VALUES ($1,$2,$3,$4,$5,$6)
+       ON CONFLICT (client_id) DO UPDATE SET full_name = EXCLUDED.full_name, date_of_birth = EXCLUDED.date_of_birth, city = EXCLUDED.city,
+         profile_complete = EXCLUDED.profile_complete, version = EXCLUDED.version
+       WHERE client_profiles.version < EXCLUDED.version`,
+      [p.customerId, p.fullName, p.dateOfBirth ?? null, p.city ?? null, p.profileComplete, e.aggregateVersion],
+    );
+  });
+  // AC-AI-09: what the document analyser found; the newest analysis wins. Wakes any automatic triage waiting on it.
+  rt.on("DocumentAnalyzed", async (e, q) => {
+    const p = e.payload as { documentId: string; clientId: string; status: string; reason: string | null; analysis: object | null; source: string | null; model: string | null; analysedAt: string };
+    await q.query(
+      `INSERT INTO document_findings (document_id, client_id, status, reason, analysis, source, model, analysed_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       ON CONFLICT (document_id) DO UPDATE SET client_id = EXCLUDED.client_id, status = EXCLUDED.status, reason = EXCLUDED.reason, analysis = EXCLUDED.analysis,
+         source = EXCLUDED.source, model = EXCLUDED.model, analysed_at = EXCLUDED.analysed_at
+       WHERE document_findings.analysed_at < EXCLUDED.analysed_at`,
+      [p.documentId, p.clientId, p.status, p.reason, p.analysis ? JSON.stringify(p.analysis) : null, p.source, p.model, p.analysedAt],
+    );
+    await wakeTriageForDocument(q, p.clientId, p.documentId);
+  });
   rt.on("PolicyActivated", (e, q) => upsertPolicy(q, e, "active").then(() => undefined));
   rt.on("PolicyCancelled", (e, q) => upsertPolicy(q, e, "cancelled").then(() => undefined));
   rt.on("PolicyExpired", (e, q) => upsertPolicy(q, e, "expired").then(() => undefined));
@@ -193,6 +222,7 @@ export async function buildClaimsService(deps: Deps): Promise<ServiceRuntime> {
         const claim = rows[0]!;
         await history(q, claim.id, c, { kind: "status", to: "submitted" });
         await emit(q, claim, "ClaimSubmitted", c, { amountClaimed: claim.amount_claimed, currency: claim.currency, type: claim.type });
+        if (autoApproveMax > 0 && claim.amount_claimed <= autoApproveMax) await queueTriage(q, claim.id); // AC-CLM-05
         return claim;
       });
       reply.status(201);
@@ -256,6 +286,9 @@ export async function buildClaimsService(deps: Deps): Promise<ServiceRuntime> {
           [claim.id, b.description ?? null, b.amountClaimed ?? null, b.documentIds ? JSON.stringify(b.documentIds) : null],
         );
         await history(q, claim.id, c, { kind: "updated" });
+        // AC-CLM-05: an edited claim is triaged afresh (or dropped from triage if it is now over the limit).
+        if (autoApproveMax > 0 && rows[0]!.amount_claimed <= autoApproveMax) await queueTriage(q, claim.id);
+        else await q.query("UPDATE claim_auto_triage SET done = true, outcome = $2 WHERE claim_id = $1 AND NOT done", [claim.id, JSON.stringify({ approved: false, reasons: ["Edited above the automatic-approval limit"] })]);
         return { ...toClaim(rows[0]!), operationId: c.operationId };
       });
     },
@@ -326,11 +359,14 @@ export async function buildClaimsService(deps: Deps): Promise<ServiceRuntime> {
         if (b.to === "approved" && (!b.approvedAmount || b.approvedAmount > claim.amount_claimed))
           throw unprocessable("approvedAmount is required and must not exceed amountClaimed", [{ path: "/approvedAmount", message: "invalid" }]);
         if (b.to === "rejected" && !b.reason) throw unprocessable("reason is required to reject", [{ path: "/reason", message: "required" }]);
+        // AC-CLM-01: reopening an approved, unpaid claim (e.g. a wrong automatic approval) needs a reason.
+        const reopening = claim.status === "approved" && b.to === "under_review";
+        if (reopening && !b.reason) throw unprocessable("reason is required to reopen an approved claim", [{ path: "/reason", message: "required" }]);
         if (b.to === "paid" && !b.payoutReference) throw unprocessable("payoutReference is required", [{ path: "/payoutReference", message: "required" }]);
         const { rows } = await q.query(
-          `UPDATE claims SET status = $2, approved_amount = COALESCE($3, approved_amount), payout_reference = COALESCE($4, payout_reference),
-             version = version + 1, updated_at = now() WHERE id = $1 RETURNING *`,
-          [claim.id, b.to, b.approvedAmount ?? null, b.payoutReference ?? null],
+          `UPDATE claims SET status = $2, approved_amount = CASE WHEN $5 THEN NULL ELSE COALESCE($3, approved_amount) END,
+             payout_reference = COALESCE($4, payout_reference), version = version + 1, updated_at = now() WHERE id = $1 RETURNING *`,
+          [claim.id, b.to, b.approvedAmount ?? null, b.payoutReference ?? null, reopening],
         );
         const updated = rows[0]!;
         await history(q, claim.id, c, { kind: "status", from: claim.status, to: b.to, text: b.reason ?? null });
@@ -338,7 +374,7 @@ export async function buildClaimsService(deps: Deps): Promise<ServiceRuntime> {
         if (b.to === "paid") {
           await emit(q, updated, "ClaimPaid", c, { paidAmount: updated.approved_amount, currency: updated.currency, payoutReference: updated.payout_reference });
         }
-        await audit(q, c, `claim.${b.to}`, claim.id, { from: claim.status });
+        await audit(q, c, reopening ? "claim.reopened" : `claim.${b.to}`, claim.id, { from: claim.status });
         return { ...toClaim(updated), operationId: c.operationId };
       });
     },
@@ -346,6 +382,7 @@ export async function buildClaimsService(deps: Deps): Promise<ServiceRuntime> {
 
   // ------------------------------------------------------------- AI claims agent (advisory only)
   const ai = deps.ai ?? claimsAIFromEnv(rt.log);
+  rt.addWorker("auto-triage", () => runAutoTriage(db, ai, rt.log, autoApproveMax), 5000);
   const aiCalls = new Map<string, number[]>();
   /** Per-user cap on AI calls (cost and abuse control): 20 per minute. */
   function aiRateLimit(userId: string) {
@@ -447,56 +484,30 @@ export async function buildClaimsService(deps: Deps): Promise<ServiceRuntime> {
   );
 
   // Reviews stored before AC-AI-06 have no citations.
-  const toReview = (r: Row) => ({ citations: [], ...(json(r.review) as object), source: r.source, model: r.model, requestedBy: r.requested_by, createdAt: r.created_at });
+  // Reviews stored before AC-AI-09 have no evidence or autoApproval.
+  const toReview = (r: Row) => ({
+    citations: [],
+    evidence: null,
+    autoApproval: null,
+    ...(json(r.review) as object),
+    source: r.source,
+    model: r.model,
+    trigger: r.trigger,
+    requestedBy: r.requested_by,
+    createdAt: r.created_at,
+  });
 
   app.post("/v1/claims/:id/ai-review", { schema: { tags: ["claims-ai"], summary: "Run an advisory AI triage of a claim (admin)", params: idParam } }, async (req, reply) => {
     const c = ctx(req);
     requireRole(req, "admin");
     aiRateLimit(c.principal.userId);
     const claim = await loadClaim(db, req);
-    const policy = (await db.query("SELECT * FROM policies WHERE id = $1", [claim.policy_id])).rows[0]!;
-    const prior = await db.query("SELECT status, amount_claimed, incident_date FROM claims WHERE policy_id = $1 AND id <> $2", [claim.policy_id, claim.id]);
-    const notes = await db.query("SELECT text FROM claim_history WHERE claim_id = $1 AND kind = 'note' ORDER BY id", [claim.id]);
-    // RAG (AC-AI-06): wording of this claim's own policy product that best matches what the claimant described.
-    const wording = await retrieveWording(
-      db,
-      [{ productId: policy.product_id as string | null, coverageCodes: json(policy.coverage_codes ?? []) as string[] }],
-      claim.description,
-      6,
-    );
-    const result = await ai.review({
-      claim: {
-        claimNumber: claim.claim_number,
-        type: claim.type,
-        incidentDate: claim.incident_date,
-        description: claim.description,
-        amountClaimed: claim.amount_claimed,
-        currency: claim.currency,
-        documentCount: (json(claim.document_ids) as string[]).length,
-        status: claim.status,
-        createdAt: claim.created_at,
-      },
-      policy: { sumInsured: policy.sum_insured, startDate: policy.start_date, endDate: policy.end_date, status: policy.status },
-      priorClaimsOnPolicy: prior.rows.map((p) => ({ status: p.status, amountClaimed: p.amount_claimed, incidentDate: p.incident_date })),
-      notes: notes.rows.map((n) => n.text),
-      wording,
-    });
-    const { citations: citedIds, ...review } = result.review;
-    // Citations must be clauses retrieved for this claim; invented or foreign ids are dropped. Stored with their text,
-    // so a review keeps showing the wording it was based on even if the product wording changes later.
-    const byId = new Map(wording.map((w) => [w.clauseId, w]));
-    const citations = [...new Set(Array.isArray(citedIds) ? citedIds : [])].filter((id) => typeof id === "string" && byId.has(id)).slice(0, 6).map((id) => byId.get(id)!);
-    // Guardrail: a suggested payout can never exceed the claimed amount or the sum insured.
-    if (review.suggestedApprovedAmount !== null) {
-      review.suggestedApprovedAmount = Math.max(0, Math.min(review.suggestedApprovedAmount, claim.amount_claimed, policy.sum_insured));
-    }
+    const input = await buildReviewInput(db, claim);
+    const reviewed = sanitizeReview(await ai.review(input), input);
     const saved = await db.tx(async (q) => {
-      const { rows } = await q.query(
-        "INSERT INTO claim_ai_reviews (id, claim_id, source, model, review, requested_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *",
-        [randomUUID(), claim.id, result.source, result.model, JSON.stringify({ ...review, citations }), c.principal.userId],
-      );
-      await audit(q, c, "claim.ai_review", claim.id, { source: result.source, recommendation: review.recommendation, citations: citations.map((w) => w.clauseId) });
-      return rows[0]!;
+      const row = await storeReview(q, claim.id, reviewed, input, "manual", c.principal.userId);
+      await audit(q, c, "claim.ai_review", claim.id, { source: reviewed.source, recommendation: reviewed.review.recommendation, citations: reviewed.citations.map((w) => w.clauseId) });
+      return row;
     });
     reply.status(201);
     return { ...toReview(saved), operationId: c.operationId };

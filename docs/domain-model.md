@@ -73,7 +73,8 @@ Invariants:
 stateDiagram-v2
   [*] --> submitted
   submitted --> under_review: admin
-  under_review --> approved: admin (approvedAmount ≤ amountClaimed)
+  under_review --> approved: admin (approvedAmount ≤ amountClaimed), or system auto-approval (AC-CLM-05)
+  approved --> under_review: admin reopen (reason required, before payment)
   under_review --> rejected: admin (reason required)
   approved --> paid: admin (payoutReference required)
   rejected --> [*]

@@ -153,12 +153,82 @@ export function AIReviewPanel({ claimId }: { claimId: string }) {
             </>
           )}
           <p className="muted small">{review.rationale}</p>
+          {review.evidence && <EvidenceChecked evidence={review.evidence} />}
+          {review.autoApproval && <AutoApprovalOutcome outcome={review.autoApproval} />}
           {review.citations?.length > 0 && <Citations items={review.citations} heading="Policy wording checked" notHeld="not in this policy" />}
-          <p className="muted small">Advisory only. Generated {new Date(review.createdAt).toLocaleString()}; you make the decision.</p>
+          <p className="muted small">
+            {review.trigger === "auto" ? "Run automatically when the claim was submitted" : "Advisory only"}. Generated {new Date(review.createdAt).toLocaleString()}; you make the decision unless it was approved automatically, and you can reopen it before payment.
+          </p>
         </>
       )}
       <FormError error={run.error} />
       <button type="button" disabled={run.busy} onClick={() => void run.submit()}>{run.busy ? "Reviewing…" : review ? "Re-run AI review" : "Run AI review"}</button>
     </Card>
+  );
+}
+
+const CHECK_LABELS: [key: string, label: string][] = [
+  ["nameMatchesClaimant", "name matches claimant"],
+  ["dobMatchesClaimant", "date of birth matches"],
+  ["incidentDateMatchesClaim", "incident date matches"],
+  ["datedWithinPolicyPeriod", "within policy period"],
+];
+const NOT_ANALYSED: Record<string, string> = {
+  no_consent: "not read: no consent to AI reading",
+  no_model: "not read: no AI model configured",
+  failed: "not read: the AI could not read it",
+  scanned_pdf: "not read: scanned PDF without text",
+  not_claimants_document: "not uploaded for this claimant",
+};
+
+/** AC-AI-09: what the review was based on: the claimant (name, age, city only), each document's checks, claim history. */
+export function EvidenceChecked({ evidence }: { evidence: Any }) {
+  const c = evidence.claimant ?? {};
+  return (
+    <>
+      <strong>Claimant</strong>
+      <p>{c.name ?? "Name unknown"}{c.age !== null && c.age !== undefined ? `, age ${c.age}` : ""}{c.city ? `, ${c.city}` : ""}{c.profileComplete ? "" : " (profile incomplete)"}</p>
+      <strong>Documents checked</strong>
+      {evidence.documents?.length ? (
+        <ul>
+          {evidence.documents.map((d: Any, i: number) => (
+            <li key={d.documentId}>
+              Document {i + 1}: {d.status === "analysed" ? (d.documentType ?? "other").replaceAll("_", " ") : d.status === "pending" ? "still being read" : NOT_ANALYSED[d.reason] ?? d.status.replaceAll("_", " ")}
+              {d.totalAmount !== null && d.totalAmount !== undefined && <> · {money(d.totalAmount)}</>}
+              {d.summary && <div className="muted small">{d.summary}</div>}
+              {d.status === "analysed" && (
+                <div className="small">
+                  {CHECK_LABELS.filter(([k]) => d.checks?.[k] !== null && d.checks?.[k] !== undefined).map(([k, label]) => (
+                    <span key={k} className={d.checks[k] ? "check-ok" : "check-bad"}>{d.checks[k] ? "✓" : "✗"} {label} </span>
+                  ))}
+                </div>
+              )}
+              {d.concerns?.length > 0 && <div className="small">Concerns: {d.concerns.join("; ")}</div>}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted">No documents attached.</p>
+      )}
+      <strong>Claim history</strong>
+      <p>
+        {evidence.otherClaims ? `${evidence.otherClaims} other claim(s) by this client` : "No other claims by this client"}
+        {evidence.sameIncidentDate && <> · <Status value="high" /> another claim has the same incident date</>}
+      </p>
+    </>
+  );
+}
+
+/** AC-CLM-05: whether the system approved the claim itself, and if not, why it was left for an assessor. */
+export function AutoApprovalOutcome({ outcome }: { outcome: Any }) {
+  return (
+    <div className="auto-approval" role="status">
+      <strong>{outcome.approved ? "Approved automatically" : "Not approved automatically"}</strong>
+      {outcome.approved ? (
+        <p className="small">The amount was within the automatic-approval limit, the AI and the standard checks both recommended approval, and every document passed its checks. Payment still needs an admin.</p>
+      ) : (
+        <ul className="small">{(outcome.reasons ?? []).map((r: string) => <li key={r}>{r}</li>)}</ul>
+      )}
+    </div>
   );
 }
