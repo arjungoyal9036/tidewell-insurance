@@ -18,6 +18,7 @@
       "aggregateType": "Customer",
       "schema": "CustomerUpdated.schema.json",
       "consumers": [
+        "claims",
         "notification-document"
       ]
     },
@@ -106,6 +107,14 @@
       "consumers": [
         "payments-billing",
         "notification-document"
+      ]
+    },
+    "DocumentAnalyzed": {
+      "producer": "notification-document",
+      "aggregateType": "Document",
+      "schema": "DocumentAnalyzed.schema.json",
+      "consumers": [
+        "claims"
       ]
     },
     "ClaimSubmitted": {

@@ -36,6 +36,22 @@
     },
     "profileComplete": {
       "type": "boolean"
+    },
+    "dateOfBirth": {
+      "description": "Optional (added for the claims review projection, AC-AI-09). YYYY-MM-DD.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date"
+    },
+    "city": {
+      "description": "Optional (added for the claims review projection, AC-AI-09). City only, never the full address.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 120
     }
   }
 }

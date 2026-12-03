@@ -26,6 +26,17 @@ and `OIDC_CLIENT_SECRET`, and the gateway needs `SESSION_KEY` and `OIDC_CLIENT_S
 - Recommended on the storage account: blob soft delete and versioning, Microsoft Defender for Storage (malware
   scanning on upload), a private endpoint, and no public access.
 
+### AI evidence reading and automatic approval
+- `DOCUMENT_AI_MODE=auto|claude|azure-openai|off` (notification-document) reads uploads the client consented to, with
+  the same model settings as `CLAIMS_AI_MODE`. The model must accept images (for example `gpt-5-nano`).
+- `CLAIMS_AUTO_APPROVE_MAX` (claims, rupees) turns on automatic approval of small claims; `0` or empty is off. **Kill
+  switch**: set it to `0` and restart claims; claims already approved stay approved, so review them with
+  `GET /api/admin/audit-logs?action=claim.auto_approved` and reopen any that look wrong before paying.
+- Stuck reading: `SELECT status, reason, attempts, last_error FROM document_analyses WHERE status = 'pending'` in
+  notification-document. Failed files are retried 3 times with backoff and then published as `not_analysed`/`failed`.
+- Claims waiting for triage: `SELECT * FROM claim_auto_triage WHERE NOT done` in claims; after 24 hours without
+  document results a claim is left to an admin.
+
 ## Health and observability
 - Each service exposes `GET /health/live`, `GET /health/ready` (database and broker) and `GET /metrics` (Prometheus).
 - Gateway `GET /health/ready` aggregates all six services.
@@ -60,4 +71,6 @@ and `OIDC_CLIENT_SECRET`, and the gateway needs `SESSION_KEY` and `OIDC_CLIENT_S
 ## Data retention
 Audit logs are kept for 7 years and are read-only to admins. Notifications are kept for 1 year. Claim evidence is
 kept for the life of the policy plus 7 years. Deleting a customer requires anonymizing their profile in
-customer-product and removing their documents; financial and audit records are retained as required by law.
+customer-product and removing their documents; financial and audit records are retained as required by law. Also
+delete the client's rows in notification-document `document_analyses` and in claims `client_profiles` and
+`document_findings` (these hold the name, date of birth and what was read from their documents).

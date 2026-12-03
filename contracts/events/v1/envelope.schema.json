@@ -42,7 +42,8 @@
         "Invoice",
         "Payment",
         "Refund",
-        "Notification"
+        "Notification",
+        "Document"
       ]
     },
     "aggregateId": {

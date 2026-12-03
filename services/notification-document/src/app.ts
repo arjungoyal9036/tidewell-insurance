@@ -30,6 +30,8 @@ import {
   type Row,
   type TokenVerifier,
 } from "@insurance/platform";
+import { analysePendingDocuments } from "./analysis-worker.ts";
+import { NoDocumentAnalyzer, type DocumentAnalyzer } from "./document-ai.ts";
 import { blobNames, DbDocumentStore, DocumentIntegrityError, moveDocumentsToBlob, readDocument, sha256Hex, StorageUnavailableError, type DocumentStore } from "./storage.ts";
 
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -80,7 +82,15 @@ const toDocument = (r: Row) => ({
   sha256: r.sha256,
   uploadedBy: r.uploaded_by,
   createdAt: r.created_at,
+  // AC-AI-08. Policy documents are never analysed, so they have no status.
+  aiConsent: Boolean(r.ai_consent),
+  analysisStatus: (r.analysis_status as string | null | undefined) ?? null,
 });
+
+/** Columns for document metadata responses (no bytes). */
+const DOC_COLUMNS =
+  "d.id, d.kind, d.client_id, d.policy_id, d.filename, d.content_type, d.size_bytes, d.sha256, d.uploaded_by, d.created_at, d.ai_consent, a.status AS analysis_status";
+const DOC_FROM = "documents d LEFT JOIN document_analyses a ON a.document_id = d.id";
 
 function policyDocumentHtml(p: Record<string, unknown>): string {
   const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -102,6 +112,8 @@ export interface Deps {
   documents?: DocumentStore;
   /** In blob mode, copy documents still held in the database to blob storage in the background after start. */
   moveExistingToBlob?: boolean;
+  /** Reads consented claim evidence (AC-AI-08); defaults to none (documents are recorded as not analysed). */
+  analyzer?: DocumentAnalyzer;
 }
 
 export async function buildNotificationService(deps: Deps): Promise<ServiceRuntime> {
@@ -123,6 +135,9 @@ export async function buildNotificationService(deps: Deps): Promise<ServiceRunti
     void moveDocumentsToBlob(db, store, rt.log).catch((err) => rt.log.error({ err }, "moving documents to blob storage failed; it resumes on the next start"));
   }
   await rt.app.register(multipart, { limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 5 } });
+  const analyzer = deps.analyzer ?? new NoDocumentAnalyzer();
+  rt.log.info({ provider: analyzer.provider ?? "off" }, "document analysis");
+  rt.addWorker("document-analysis", () => analysePendingDocuments(db, store, analyzer, rt.log));
 
   // ------------------------------------------------------------ events → notifications
   rt.on("IdentityChanged", async (e, q) => {
@@ -313,15 +328,15 @@ export async function buildNotificationService(deps: Deps): Promise<ServiceRunti
     async (req) => {
       const { principal } = ctx(req);
       const qs = req.query as Record<string, string | number | undefined>;
-      const where = new Where().addRaw((p) => clientScope(principal, "client_id", p)).add("kind = ?", qs.kind).add("policy_id = ?", qs.policyId).add("client_id = ?", qs.clientId);
-      return pageQuery(db, { from: "documents", select: "id, kind, client_id, policy_id, filename, content_type, size_bytes, sha256, uploaded_by, created_at", where, list: parseList(qs, { createdAt: "created_at" }, "createdAt:desc"), map: toDocument });
+      const where = new Where().addRaw((p) => clientScope(principal, "d.client_id", p)).add("d.kind = ?", qs.kind).add("d.policy_id = ?", qs.policyId).add("d.client_id = ?", qs.clientId);
+      return pageQuery(db, { from: DOC_FROM, select: DOC_COLUMNS, where, list: parseList(qs, { createdAt: "d.created_at" }, "createdAt:desc"), map: toDocument });
     },
   );
 
   async function loadDocument(req: Parameters<typeof ctx>[0], withContent = false) {
     const { principal } = ctx(req);
-    const cols = withContent ? "*" : "id, kind, client_id, policy_id, filename, content_type, size_bytes, sha256, uploaded_by, created_at";
-    const r = (await db.query(`SELECT ${cols} FROM documents WHERE id = $1`, [(req.params as { id: string }).id])).rows[0];
+    const cols = withContent ? "d.*" : DOC_COLUMNS;
+    const r = (await db.query(`SELECT ${cols} FROM ${DOC_FROM} WHERE d.id = $1`, [(req.params as { id: string }).id])).rows[0];
     if (!r) throw notFound("Document");
     if (!(await canAccessClient(db, principal, r.client_id))) throw ownershipDenied("Document");
     return r;
@@ -374,14 +389,22 @@ export async function buildNotificationService(deps: Deps): Promise<ServiceRunti
       rt.log.error({ err }, "document upload to storage failed");
       throw new AppError(503, "DOCUMENT_STORE_UNAVAILABLE", "Document storage is unavailable; try again shortly");
     });
+    // AC-AI-08: the AI may read this file only if the uploader ticked consent (an agent confirms the client agreed).
+    // The field must come before the file in the form, as multipart fields after the file aren't read.
+    const aiConsent = field("aiConsent") === "true";
     let rows: Row[];
     try {
-      ({ rows } = await db.query(
-        `INSERT INTO documents (id, kind, client_id, filename, content_type, size_bytes, sha256, content, storage, blob_name, uploaded_by)
-         VALUES ($1,'claim_evidence',$2,$3,$4,$5,$6,$7,$8,$9,$10)
-         RETURNING id, kind, client_id, policy_id, filename, content_type, size_bytes, sha256, uploaded_by, created_at`,
-        [id, clientId, filename, type, buf.length, sha, loc.content, loc.storage, loc.blob_name, c.principal.userId],
-      ));
+      rows = await db.tx(async (q) => {
+        const inserted = await q.query(
+          `INSERT INTO documents (id, kind, client_id, filename, content_type, size_bytes, sha256, content, storage, blob_name, uploaded_by, ai_consent, ai_consent_by, ai_consent_at)
+           VALUES ($1,'claim_evidence',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+           RETURNING id, kind, client_id, policy_id, filename, content_type, size_bytes, sha256, uploaded_by, created_at, ai_consent`,
+          [id, clientId, filename, type, buf.length, sha, loc.content, loc.storage, loc.blob_name, c.principal.userId, aiConsent, aiConsent ? c.principal.userId : null, aiConsent ? new Date().toISOString() : null],
+        );
+        // Every upload gets a result event, so claims never waits on a document that will never be read.
+        await q.query("INSERT INTO document_analyses (document_id, correlation_id) VALUES ($1, $2)", [id, c.correlationId]);
+        return inserted.rows.map((r) => ({ ...r, analysis_status: "pending" }));
+      });
     } catch (err) {
       await store.remove(loc).catch((cleanupErr: unknown) => rt.log.warn({ err: cleanupErr, blob: loc.blob_name }, "could not remove an orphaned blob"));
       throw err;

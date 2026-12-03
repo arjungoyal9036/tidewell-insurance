@@ -14,7 +14,7 @@ one JSON Schema per payload in `contracts/events/v1/<EventType>.schema.json`. Co
 | `eventId`          | uuid      | Unique. Consumers deduplicate on `(consumer, eventId)`.                                 |
 | `eventType`        | string    | PascalCase, for example `PolicyApproved`. This is also the broker routing key.          |
 | `schemaVersion`    | int       | Payload schema major version (currently `1`).                                           |
-| `aggregateType`    | enum      | `User`, `Customer`, `Product`, `Quote`, `Policy`, `Claim`, `Invoice`, `Payment`, `Refund`, `Notification` |
+| `aggregateType`    | enum      | `User`, `Customer`, `Product`, `Quote`, `Policy`, `Claim`, `Invoice`, `Payment`, `Refund`, `Notification`, `Document` |
 | `aggregateId`      | uuid      | ID of the aggregate that changed.                                                       |
 | `aggregateVersion` | int ≥ 1   | Monotonic per aggregate. It is used to discard stale or out-of-order updates.           |
 | `occurredAt`       | date-time | UTC.                                                                                    |
@@ -29,7 +29,7 @@ one JSON Schema per payload in `contracts/events/v1/<EventType>.schema.json`. Co
 | Event                    | Producer              | Aggregate    | Consumers                                                                       | Purpose |
 | ------------------------ | --------------------- | ------------ | ------------------------------------------------------------------------------- | ------- |
 | `IdentityChanged`        | identity-access       | User         | customer-product, quote-policy, claims, payments-billing, notification-document | Full user snapshot (role, status, assignedAgentId), used for ownership projections and inactive-account blocking |
-| `CustomerUpdated`        | customer-product      | Customer     | notification-document                                                           | Name and contact details for messaging |
+| `CustomerUpdated`        | customer-product      | Customer     | notification-document, claims                                                   | Name and contact details for messaging. Optional `dateOfBirth` and `city`: claims keeps name, date of birth and city only, to check claim documents (AC-AI-09) |
 | `ProductUpdated`         | customer-product      | Product      | quote-policy, claims                                                            | Full product snapshot, including pricing and policy wording (`clauses`, optional) at `version`. Claims indexes the wording for the assistant |
 | `QuoteCreated`           | quote-policy          | Quote        | notification-document                                                           | Tell the client that a quote is ready |
 | `QuoteConverted`         | quote-policy          | Quote        | notification-document                                                           | A policy draft was created from the quote |
@@ -46,6 +46,7 @@ one JSON Schema per payload in `contracts/events/v1/<EventType>.schema.json`. Co
 | `PaymentSucceeded`       | payments-billing      | Payment      | quote-policy, notification-document                                             | Activates the policy |
 | `PaymentFailed`          | payments-billing      | Payment      | notification-document                                                           | |
 | `RefundCompleted`        | payments-billing      | Refund       | notification-document                                                           | |
+| `DocumentAnalyzed`       | notification-document | Document     | claims                                                                          | AC-AI-08: the outcome of reading one uploaded file: `analysed` (structured `analysis`: type, summary, facts, concerns, person name and date of birth, dates, total in paise), `unreadable`, or `not_analysed` (`no_consent`, `no_model`, `failed`). Claims stores it and re-runs automatic triage for claims that attach the file. `aggregateVersion` is the attempt count |
 | `NotificationSent`       | notification-document | Notification | none (observability)                                                            | |
 | `NotificationFailed`     | notification-document | Notification | none (observability and alerting)                                               | |
 

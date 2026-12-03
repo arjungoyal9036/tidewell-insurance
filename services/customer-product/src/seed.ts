@@ -13,7 +13,7 @@ const GENERAL: Clause[] = [
   { ref: "G1", kind: "condition", coverageCode: null, title: "Policy period and sum insured", text: "We only pay for incidents that happen during the policy period while the policy is active. The total we pay for a claim is never more than the sum insured shown on your schedule." },
   { ref: "G2", kind: "condition", coverageCode: null, title: "Telling us about a claim", text: "Tell us as soon as you reasonably can after an incident and give us the date, what happened and how much you are claiming. Send supporting evidence such as photos, receipts, invoices, repair estimates, police reports or medical records." },
   { ref: "G3", kind: "condition", coverageCode: null, title: "Honesty and disclosure", text: "If you make a claim you know to be false or exaggerated, or did not disclose something you were asked about when you applied, we may refuse the claim and cancel the policy." },
-  { ref: "G4", kind: "condition", coverageCode: null, title: "Assessment", text: "A claims assessor reviews every claim against this wording and may ask for more information before deciding. Only the assessor can approve or reject a claim." },
+  { ref: "G4", kind: "condition", coverageCode: null, title: "Assessment", text: "A claims assessor reviews every claim against this wording and may ask for more information before deciding. A small claim whose evidence has been read and checked may be approved automatically; an assessor can reopen it before payment, and only an assessor can reject a claim." },
 ];
 
 export const SEED_PRODUCT_DEFS: Record<keyof typeof SEED_PRODUCTS, ProductInput> = {

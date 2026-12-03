@@ -22,6 +22,9 @@ flowchart LR
   nd --- db6[(notification db)]
   pb -.-> payprov[Payment provider<br/>mock locally]
   nd -.-> mail[Email provider<br/>mock locally]
+  nd -->|document bytes| blob[(Azure Blob Storage<br/>private container<br/>Azurite locally)]
+  cl -.->|chat, review, auto-triage<br/>CLAIMS_AI_MODE| ai[AI model<br/>Azure OpenAI or Claude<br/>rules engine fallback]
+  nd -.->|reads consented evidence<br/>DOCUMENT_AI_MODE| ai
 ```
 
 - **Exactly six microservices**: `identity-access`, `customer-product`, `quote-policy`, `claims`,
@@ -39,6 +42,19 @@ flowchart LR
   policy documents in a private container (Azurite locally) and keeps their metadata and checksum in its database.
   Downloads stream through the service so authorization stays in one place. In Azure, the service authenticates with
   a managed identity (`AZURE_STORAGE_ACCOUNT_URL`) holding *Storage Blob Data Contributor* on that container only.
+- **AI model for the claims agent** (`CLAIMS_AI_MODE=auto|claude|azure-openai|rules`): the claims service calls
+  Azure OpenAI (chat completions, e.g. `gpt-5-nano`, via `AZURE_OPENAI_ENDPOINT` + `AZURE_OPENAI_API_KEY` +
+  `AZURE_OPENAI_DEPLOYMENT`) or Claude (`ANTHROPIC_API_KEY`); `auto` prefers Claude, then Azure OpenAI. The model is
+  advisory only: it has no tools, its output is re-validated in claims, and any failure falls back to the
+  deterministic rules engine. It is an external API, not a seventh service.
+- **Reading claim evidence** (`DOCUMENT_AI_MODE`, AC-AI-08): a background worker in notification-document sends each
+  upload the client consented to (PNG/JPEG as images, PDFs as extracted text or a native PDF block for Claude) to the
+  same model and publishes the validated result as `DocumentAnalyzed`. Claims keeps those results and a minimal
+  profile (name, date of birth, city from `CustomerUpdated`), compares names and dates itself, and sends the model only
+  name, age, city and yes/no checks (AC-AI-09).
+- **Automatic approval** (`CLAIMS_AUTO_APPROVE_MAX`, AC-CLM-05): a background worker in claims approves a claim on its
+  own only when it is under the limit, the model and the deterministic rules both recommend approval, and every
+  document is read and verified. Payment always needs an admin, and an admin can reopen an approved claim.
 
 ## Identity and session flow (OIDC authorization code + PKCE, BFF pattern)
 
@@ -124,3 +140,6 @@ manifests are not part of this repo.
 | ADR-005 Identity | identity-access acts as the OIDC provider (RS256, JWKS, PKCE, rotating refresh tokens) | A self-contained service and one of the six |
 | ADR-006 Session | BFF with an encrypted cookie session (stateless, so it scales horizontally) | Tokens never reach the browser |
 | ADR-007 Frontend | React 19 + Vite + a small in-repo design system | |
+| ADR-008 Document storage | Azure Blob Storage (Azurite locally), metadata + SHA-256 in Postgres | Keeps large bytes out of the database; downloads still go through the service for authorization |
+| ADR-009 Claims AI | Azure OpenAI or Claude behind `ResilientClaimsAI`, rules-engine fallback | Provider chosen by configuration; advisory output re-validated server-side; works offline |
+| ADR-010 Evidence analysis and automatic approval | notification-document reads consented files (`DocumentAnalyzed`); claims projects the results and auto-approves only small claims that both the model and the deterministic rules pass | Bytes stay in the service that owns them; no service-to-service HTTP; minimal personal data to the model; a kill switch (`CLAIMS_AUTO_APPROVE_MAX=0`) and human reopen and payment |

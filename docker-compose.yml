@@ -99,6 +99,8 @@ services:
       AZURE_OPENAI_API_KEY: ${AZURE_OPENAI_API_KEY:-}
       AZURE_OPENAI_DEPLOYMENT: ${AZURE_OPENAI_DEPLOYMENT:-gpt-oss-20b}
       AZURE_OPENAI_API_VERSION: ${AZURE_OPENAI_API_VERSION:-}
+      # AC-CLM-05: automatic approval of small, fully evidenced claims (rupees; 0 = off)
+      CLAIMS_AUTO_APPROVE_MAX: ${CLAIMS_AUTO_APPROVE_MAX:-0}
 
   payments-billing:
     <<: *service
@@ -126,6 +128,13 @@ services:
       AZURE_STORAGE_CONTAINER: ${AZURE_STORAGE_CONTAINER:-documents}
       AZURE_STORAGE_CONNECTION_STRING: ${AZURE_STORAGE_CONNECTION_STRING:-DefaultEndpointsProtocol=http;AccountName=insurance;AccountKey=${AZURITE_ACCOUNT_KEY};BlobEndpoint=http://azurite:10000/insurance;}
       AZURE_STORAGE_ACCOUNT_URL: ${AZURE_STORAGE_ACCOUNT_URL:-}
+      # AC-AI-08: reads consented claim evidence with the same AI model settings as claims
+      DOCUMENT_AI_MODE: ${DOCUMENT_AI_MODE:-auto}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AZURE_OPENAI_ENDPOINT: ${AZURE_OPENAI_ENDPOINT:-}
+      AZURE_OPENAI_API_KEY: ${AZURE_OPENAI_API_KEY:-}
+      AZURE_OPENAI_DEPLOYMENT: ${AZURE_OPENAI_DEPLOYMENT:-gpt-oss-20b}
+      AZURE_OPENAI_API_VERSION: ${AZURE_OPENAI_API_VERSION:-}
 
   gateway:
     build: { context: ., dockerfile: gateway/Dockerfile }

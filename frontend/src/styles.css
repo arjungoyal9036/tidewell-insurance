@@ -276,3 +276,9 @@ dd { margin: 0; }
 .citations summary { cursor: pointer; }
 .citations details p { margin: 0.3rem 0 0.2rem 1rem; }
 .form.inline input[aria-label="Message the claims assistant"] { flex: 1 1 240px; }
+
+/* AI review: document checks and the automatic-approval outcome (AC-AI-09, AC-CLM-05) */
+.check-ok { color: var(--ok); margin-right: 0.6rem; }
+.check-bad { color: var(--err); font-weight: 600; margin-right: 0.6rem; }
+.auto-approval { border: 1.5px solid var(--line); border-radius: 10px; padding: 0.6rem 0.8rem; margin: 0.6rem 0; }
+.auto-approval ul { margin: 0.3rem 0 0; padding-left: 1.1rem; }

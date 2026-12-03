@@ -9,10 +9,11 @@ import { buildCustomerProductService } from "../../services/customer-product/src
 import { seedProducts } from "../../services/customer-product/src/seed.ts";
 import { buildQuotePolicyService } from "../../services/quote-policy/src/app.ts";
 import { buildClaimsService } from "../../services/claims/src/app.ts";
-import { RulesClaimsAI } from "../../services/claims/src/assistant.ts";
+import { RulesClaimsAI, type ClaimsAI } from "../../services/claims/src/assistant.ts";
 import { buildPaymentsService } from "../../services/payments-billing/src/app.ts";
 import { MockPaymentProvider } from "../../services/payments-billing/src/provider.ts";
 import { buildNotificationService, MockEmailProvider } from "../../services/notification-document/src/app.ts";
+import type { DocumentAnalyzer } from "../../services/notification-document/src/document-ai.ts";
 import type { DocumentStore } from "../../services/notification-document/src/storage.ts";
 import { buildGateway } from "../../gateway/src/app.ts";
 
@@ -26,11 +27,15 @@ export interface SystemOptions {
   keyEncryptionKey?: Buffer;
   logLevel?: string;
   /** "rules" forces the offline claims assistant (deterministic tests); default follows CLAIMS_AI_MODE (Claude, Azure OpenAI or rules). */
-  claimsAI?: "env" | "rules";
+  claimsAI?: "env" | "rules" | ClaimsAI;
   /** Where document bytes go; defaults to the database. `npm run dev` passes the DOCUMENT_STORE selection. */
   documents?: DocumentStore;
   /** With a blob store: copy documents still in the database into it after start. */
   moveDocumentsToBlob?: boolean;
+  /** Reads consented claim evidence (AC-AI-08); without one, uploads are recorded as not analysed. */
+  documentAnalyzer?: DocumentAnalyzer;
+  /** AC-CLM-05 limit in paise; 0 or unset turns automatic approval off. */
+  autoApproveMaxPaise?: number;
 }
 
 export interface System {
@@ -89,9 +94,20 @@ export async function startSystem(opts: SystemOptions): Promise<System> {
   const others = [
     await buildCustomerProductService({ ...common, db: db("customer") }),
     await buildQuotePolicyService({ ...common, db: db("policy") }),
-    await buildClaimsService({ ...common, db: db("claims"), ...(opts.claimsAI === "rules" ? { ai: new RulesClaimsAI() } : {}) }),
+    await buildClaimsService({
+      ...common,
+      db: db("claims"),
+      autoApproveMaxPaise: opts.autoApproveMaxPaise ?? 0,
+      ...(opts.claimsAI === "rules" ? { ai: new RulesClaimsAI() } : typeof opts.claimsAI === "object" ? { ai: opts.claimsAI } : {}),
+    }),
     await buildPaymentsService({ ...common, db: db("payments"), provider: payments }),
-    await buildNotificationService({ ...common, db: db("notification"), email, ...(opts.documents ? { documents: opts.documents, moveExistingToBlob: opts.moveDocumentsToBlob ?? false } : {}) }),
+    await buildNotificationService({
+      ...common,
+      db: db("notification"),
+      email,
+      ...(opts.documents ? { documents: opts.documents, moveExistingToBlob: opts.moveDocumentsToBlob ?? false } : {}),
+      ...(opts.documentAnalyzer ? { analyzer: opts.documentAnalyzer } : {}),
+    }),
   ];
   const urls: string[] = [];
   for (const s of others) {
@@ -121,13 +137,17 @@ export async function startSystem(opts: SystemOptions): Promise<System> {
   async function settle() {
     for (let i = 0; i < 20; i++) {
       let sent = 0;
-      for (const s of services) sent += await s.relay.flush();
+      // Background jobs (document analysis, automatic claim triage) run as part of settling, like the outbox.
+      for (const s of services) sent += (await s.runWorkers()) + (await s.relay.flush());
       await bus.drain();
       if (sent === 0) return;
     }
   }
   await settle();
-  for (const s of services) s.relay.start();
+  for (const s of services) {
+    s.relay.start();
+    s.startWorkers();
+  }
 
   return {
     gatewayUrl,
